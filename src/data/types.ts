@@ -1,0 +1,145 @@
+import type { BfMethod, CardioEntry, Intensity, PhaseId, Sex, TrackingQuality, GoalType } from '../lib/engine';
+
+/** Gemeinsame Felder für Synchronisierung: zuletzt geändert + Löschmarker */
+export interface SyncBase {
+  id: string;
+  updatedAt: number;
+  deletedAt?: number;
+}
+
+export interface ClientProfile {
+  sex: Sex;
+  birthDate: string;
+  heightCm: number;
+  weightKg: number;
+  bodyFatPct?: number;
+  bodyFatMethod?: BfMethod;
+  neckCm?: number;
+  waistCm?: number;
+  hipCm?: number;
+  chestCm?: number;
+  armCm?: number;
+  thighCm?: number;
+
+  activityMode: 'detailliert' | 'pal';
+  pal?: number;
+  stepsPerDay: number;
+  strengthSessionsPerWeek: number;
+  strengthMinutes: number;
+  strengthIntensity: Intensity;
+  cardio: CardioEntry[];
+  stepsIncludeCardio?: boolean;
+
+  trainingYears: number;
+  trainingDaysPossible?: number;
+  minutesPerSession?: number;
+  equipment?: 'studio' | 'home' | 'beides';
+  weakPoints?: string;
+  injuries?: string;
+
+  sleepHours?: number;
+  stress?: number;
+  weeksInDeficit?: number;
+  currentIntakeKcal?: number;
+  weightStable?: boolean;
+  tracking?: TrackingQuality;
+  dietForm?: 'omnivor' | 'vegetarisch' | 'vegan';
+  dislikes?: string;
+  allergies?: string;
+  mealsPerDay?: number;
+  trainingTimeOfDay?: string;
+  alcohol?: string;
+  cycleTracking?: boolean;
+  hormonalStatus?: string;
+
+  pregnantOrBreastfeeding?: boolean;
+  eatingDisorderHistory?: boolean;
+  medicalConditions?: string;
+  weightAffectingMeds?: string;
+}
+
+export interface GoalSettings {
+  type: GoalType;
+  amountKg?: number;
+  targetBfPct?: number;
+  mode: 'monate' | 'datum';
+  months?: number;
+  eventDate?: string;
+  eventName?: string;
+}
+
+export interface ClientRecord extends SyncBase {
+  name: string;
+  createdAt: number;
+  consentDate?: string;
+  profile: ClientProfile;
+  goal?: GoalSettings;
+  notes?: string;
+}
+
+export interface CheckInRecord extends SyncBase {
+  clientId: string;
+  date: string;
+  weightKg?: number;
+  dailyWeightsKg?: number[];
+  bodyFatPct?: number;
+  bodyFatMethod?: BfMethod;
+  waistCm?: number;
+  hipCm?: number;
+  neckCm?: number;
+  chestCm?: number;
+  armCm?: number;
+  thighCm?: number;
+  avgKcal?: number;
+  avgSteps?: number;
+  performance?: 'besser' | 'gleich' | 'schlechter';
+  sleepHours?: number;
+  hunger?: number;
+  energy?: number;
+  cyclePhase?: 'menstruation' | 'follikel' | 'eisprung' | 'luteal' | '';
+  note?: string;
+}
+
+export interface Adjustment {
+  date: string;
+  kcalChange: number;
+  carbsChangeG: number;
+  fatChangeG: number;
+  reason: string;
+}
+
+export interface PhaseRecord extends SyncBase {
+  clientId: string;
+  phase: PhaseId;
+  startDate: string;
+  endDate?: string;
+  startWeightKg?: number;
+  startBfPct?: number;
+  endWeightKg?: number;
+  endBfPct?: number;
+  /** Zielwerte beim Start (Snapshot), danach nur über Anpassungen verändert */
+  kcal: number;
+  proteinG: number;
+  fatG: number;
+  carbsG: number;
+  targetRatePct: number;
+  adjustments: Adjustment[];
+  note?: string;
+}
+
+export interface SettingsRecord extends SyncBase {
+  coachName?: string;
+  logoDataUrl?: string;
+  /** Abweichungen von der Standard-Config (nur geänderte Werte) */
+  configOverrides?: Record<string, unknown>;
+}
+
+/** Nur lokal, wird nie synchronisiert */
+export interface LocalSecret {
+  id: 'sync';
+  githubToken?: string;
+  repo?: string;
+  password?: string;
+  lastSyncAt?: number;
+  lastBackupAt?: number;
+}

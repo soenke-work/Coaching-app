@@ -1,0 +1,134 @@
+import { useState } from 'react';
+import { ALL_PHASES, phaseConfig, experienceLabel, type PhaseId } from '../../lib/engine';
+import { newId, savePhase, todayIso } from '../../data/db';
+import type { PhaseRecord } from '../../data/types';
+import { Button, Card, Row, Warnings, Why, cx, kcal, n0, n1 } from '../../ui/kit';
+import type { TabProps } from './shared';
+
+export default function ResultTab({ client, full, phases, cfg }: TabProps) {
+  const { result: r, cur, adaptive, activePhase } = full;
+  const [open, setOpen] = useState<PhaseId | null>(null);
+  const [showBmr, setShowBmr] = useState(false);
+  const e = r.experienceDetail;
+
+  const startPhase = async (id: PhaseId) => {
+    const pr = r.phases[id];
+    const label = phaseConfig(id, cfg).label;
+    if (!window.confirm(`Phase „${label}“ mit ${kcal(pr.target.kcal.value)} kcal starten?${activePhase ? ` Die laufende Phase „${phaseConfig(activePhase.phase, cfg).label}“ wird beendet.` : ''}`)) return;
+    const today = todayIso();
+    if (activePhase) await savePhase({ ...activePhase, endDate: today, endWeightKg: cur.weightKg, endBfPct: cur.bodyFatPct });
+    const m = pr.macros;
+    const rec: PhaseRecord = {
+      id: newId(), clientId: client.id, phase: id, startDate: today, updatedAt: 0,
+      startWeightKg: cur.weightKg, startBfPct: cur.bodyFatPct,
+      kcal: Math.round(pr.target.kcal.value / 10) * 10, proteinG: Math.round(m.protein.value), fatG: Math.round(m.fat.value),
+      carbsG: 0, targetRatePct: pr.target.ratePctPerWeek, adjustments: [],
+    };
+    rec.carbsG = Math.max(0, Math.round((rec.kcal - rec.proteinG * 4 - rec.fatG * 9) / 4));
+    await savePhase(rec);
+  };
+
+  return (
+    <div className="space-y-4">
+      <Warnings items={r.warnings} />
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="Körper">
+          <Row label="Gewicht" value={n1(cur.weightKg)} unit="kg" why={`Quelle: ${cur.source}. Bei Tageswerten der 7-Tage-Schnitt.`} />
+          <Row label="KFA" value={cur.bodyFatPct != null ? n1(cur.bodyFatPct) : '–'} unit="%" why={r.bfAccuracy ? `Messmethode ${r.bfAccuracy.label}: Genauigkeit ${r.bfAccuracy.grade} (ca. ±${r.bfAccuracy.errorPct} %-Punkte).` : 'Kein KFA erfasst.'} />
+          {r.ffm && <Row label="Fettfreie Masse" value={n1(r.ffm.value)} unit="kg" why={r.ffm.why} />}
+          {r.referenceWeight.value !== cur.weightKg && <Row label="Referenzgewicht" value={n1(r.referenceWeight.value)} unit="kg" why={r.referenceWeight.why} />}
+          <Row label="Erfahrung" value={experienceLabel[e.level] + (e.potential != null ? ` · ${n0(Math.min(1, e.potential) * 100)} %` : '')} why={e.why} />
+          <Row label="Alter" value={r.age} unit="J" />
+        </Card>
+
+        <Card title="Grundumsatz" action={<Button small variant="ghost" onClick={() => setShowBmr(!showBmr)}>{showBmr ? 'weniger' : 'alle Formeln'}</Button>}>
+          <Row label="Hauptwert" value={n0(r.bmr.main.value)} unit="kcal" why={r.bmr.main.why} strong />
+          {showBmr && r.bmr.all.map(b => <Row key={b.label} label={b.label} value={n0(b.value)} unit="kcal" why={b.why} />)}
+          <Row label="Spanne der Formeln" value={`± ${n0(r.bmr.spread.value / 2)}`} unit="kcal" why={r.bmr.spread.why} />
+        </Card>
+
+        <Card title="Gesamtumsatz (TDEE)">
+          <Row label="Verwendet" value={kcal(r.tdee.value)} unit="kcal" why={r.tdee.why} strong />
+          {r.tdeeDetail.components.slice(1).map(c => <Row key={c.label} label={'+ ' + c.label} value={n0(c.value)} unit="kcal" why={c.why} />)}
+          {adaptive.available && <Row label="Formel ohne Check-ins" value={kcal(r.tdeeDetail.main.value)} unit="kcal" why={r.tdeeDetail.main.why} />}
+          <p className="mt-2 text-xs text-slate-500">
+            {adaptive.available ? `Adaptiv aus Check-ins: ${n0(adaptive.blend * 100)} % Gewichtung.` : adaptive.notes[adaptive.notes.length - 1]}
+          </p>
+        </Card>
+      </div>
+
+      <div className="flex items-end justify-between">
+        <h2 className="text-lg font-semibold">Phasen</h2>
+        <span className="text-xs text-slate-500">Tippen für Details · kcal auf 10 gerundet</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {ALL_PHASES.map(id => {
+          const pr = r.phases[id];
+          const m = pr.macros;
+          const active = activePhase?.phase === id;
+          const isOpen = open === id;
+          return (
+            <div key={id} className={cx('rounded-2xl bg-white p-4 shadow-sm ring-1 transition', active ? 'ring-2 ring-brand-600' : 'ring-slate-200', isOpen && 'sm:col-span-2')}>
+              <button className="w-full text-left" onClick={() => setOpen(isOpen ? null : id)}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-semibold">{pr.target.label}</div>
+                    <div className="text-xs text-slate-500">{pr.target.ratePctPerWeek === 0 ? 'Gewicht halten' : `${pr.target.ratePctPerWeek > 0 ? '+' : ''}${n1(pr.target.rateKgPerWeek)} kg/Woche (${pr.target.ratePctPerWeek > 0 ? '+' : ''}${pr.target.ratePctPerWeek.toLocaleString('de-DE')} %)`}</div>
+                  </div>
+                  {active && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-white">aktiv</span>}
+                </div>
+                <div className="tabular mt-3 text-3xl font-bold">{kcal(pr.target.kcal.value)}<span className="ml-1 text-base font-normal text-slate-500">kcal</span></div>
+                <div className="tabular mt-2 grid grid-cols-3 gap-1 text-center text-sm">
+                  <div className="rounded-lg bg-rose-50 py-1"><div className="font-semibold">{n0(m.protein.value)} g</div><div className="text-xs text-slate-500">Protein</div></div>
+                  <div className="rounded-lg bg-amber-50 py-1"><div className="font-semibold">{n0(m.fat.value)} g</div><div className="text-xs text-slate-500">Fett</div></div>
+                  <div className="rounded-lg bg-sky-50 py-1"><div className="font-semibold">{n0(m.carbs.value)} g</div><div className="text-xs text-slate-500">KH</div></div>
+                </div>
+                {pr.warnings.some(w => w.level !== 'info') && <div className="mt-2 text-xs text-amber-700">⚠️ {pr.warnings.filter(w => w.level !== 'info').length} Hinweis(e)</div>}
+              </button>
+              {isOpen && (
+                <div className="mt-4 space-y-4 border-t border-slate-100 pt-3">
+                  <div>
+                    <Row label="Kalorien" value={kcal(pr.target.kcal.value)} unit="kcal" why={pr.target.kcal.why} />
+                    <Row label="Protein" value={n0(m.protein.value)} unit="g" why={m.protein.why} />
+                    <Row label="Fett" value={n0(m.fat.value)} unit="g" why={m.fat.why} />
+                    <Row label="Kohlenhydrate" value={n0(m.carbs.value)} unit="g" why={m.carbs.why} />
+                    <Row label="Ballaststoffe" value={n0(m.fiber.value)} unit="g" why={m.fiber.why} />
+                    <Row label="Wasser Ruhe-/Trainingstag" value={`${n1(m.waterRestDay.value)} / ${n1(m.waterTrainingDay.value)}`} unit="l" why={m.waterRestDay.why + ' ' + m.waterTrainingDay.why} />
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <div className="mb-1 text-sm font-medium">Trainingstag / Ruhetag <Why text={m.trainingSplitWhy} /></div>
+                    <table className="tabular w-full text-sm">
+                      <thead><tr className="text-left text-xs text-slate-500"><th></th><th>kcal</th><th>P</th><th>F</th><th>KH</th></tr></thead>
+                      <tbody>
+                        <tr><td>Training</td><td>{kcal(m.trainingDay.kcal)}</td><td>{n0(m.trainingDay.proteinG)}</td><td>{n0(m.trainingDay.fatG)}</td><td>{n0(m.trainingDay.carbsG)}</td></tr>
+                        <tr><td>Ruhe</td><td>{kcal(m.restDay.kcal)}</td><td>{n0(m.restDay.proteinG)}</td><td>{n0(m.restDay.fatG)}</td><td>{n0(m.restDay.carbsG)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  {m.perMeal && (
+                    <div className="text-sm">
+                      <span className="font-medium">Pro Mahlzeit ({m.perMeal.meals}×):</span> {n0(m.perMeal.proteinG)} g P · {n0(m.perMeal.fatG)} g F · {n0(m.perMeal.carbsG)} g KH <Why text={m.perMeal.why} />
+                    </div>
+                  )}
+                  <div className="rounded-xl bg-slate-50 p-3 text-sm">
+                    <div className="font-medium">Training (Empfehlung)</div>
+                    <p className="mt-1"><b>{pr.split.name}</b> <Why text={pr.split.why} /></p>
+                    <p>Frequenz: {pr.split.frequencyPerMuscle}</p>
+                    <p>Volumen: {pr.split.setsPerMuscleWeek}</p>
+                    <p>Schrittziel: <b>{pr.split.steps.toLocaleString('de-DE')}</b>/Tag</p>
+                    <p>Cardio: {pr.split.cardio}</p>
+                    {pr.split.notes.map((n, i) => <p key={i} className="text-amber-800">• {n}</p>)}
+                  </div>
+                  <Warnings items={pr.warnings} />
+                  {!active && <Button className="w-full" onClick={() => startPhase(id)}>Diese Phase starten</Button>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {phases.length === 0 && <p className="text-sm text-slate-500">Tipp: Phase-Karte antippen und „Diese Phase starten“. Dann laufen Check-ins, Soll/Ist-Vergleich und Anpassungsvorschläge gegen diese Phase.</p>}
+    </div>
+  );
+}
