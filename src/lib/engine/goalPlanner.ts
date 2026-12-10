@@ -1,5 +1,6 @@
 import { defaultConfig, type EngineConfig } from './config';
-import { experienceLevel, experienceLabel, phaseConfig } from './phases';
+import { assessExperience, experienceLabel, phaseConfig } from './phases';
+import type { Experience } from './types';
 import type { PhaseId, Sex } from './types';
 import { fmt, round1 } from './util';
 
@@ -56,9 +57,9 @@ export function deurenbergBf(sex: Sex, bmi: number, age: number) {
 
 /** Realistische Muskelzunahme in kg pro Woche (Aragon-Modell, Mittelwert der Spanne) */
 export function muscleKgPerWeek(
-  sex: Sex, weightKg: number, trainingYears: number, which: 'min' | 'mid' | 'max', cfg: EngineConfig = defaultConfig,
+  sex: Sex, weightKg: number, level: Experience, which: 'min' | 'mid' | 'max', cfg: EngineConfig = defaultConfig,
 ) {
-  const r = cfg.muscleGainPctPerMonth[experienceLevel(trainingYears, cfg)];
+  const r = cfg.muscleGainPctPerMonth[level];
   const pct = which === 'min' ? r.min : which === 'max' ? r.max : (r.min + r.max) / 2;
   const f = sex === 'f' ? cfg.femaleMuscleFactor : 1;
   return ((pct / 100) * weightKg * f) / WEEKS_PER_MONTH;
@@ -81,6 +82,13 @@ class Sim {
   }
   get weight() { return this.fat + this.lean; }
   get bf() { return (this.fat / this.weight) * 100; }
+  /** Erfahrung zum aktuellen Zeitpunkt: wächst mit der Magermasse (Abstand zum Limit) und den Trainingsjahren */
+  get exp() {
+    return assessExperience({
+      trainingYears: this.c.trainingYears + this.week / 52, sex: this.c.sex, heightCm: this.c.heightCm,
+      ffmKg: this.c.bodyFatPct != null ? this.lean : undefined,
+    }, this.cfg);
+  }
 
   private seg(phase: PlanSegment['phase'], weeks: number, run: () => void) {
     if (weeks <= 0) return;
@@ -102,7 +110,10 @@ class Sim {
   }
   bulkWeek(ratePct: number) {
     const gain = (ratePct / 100) * this.weight;
-    const m = Math.min(gain, muscleKgPerWeek(this.c.sex, this.weight, this.c.trainingYears + this.week / 52, this.muscleRate, this.cfg));
+    const e = this.exp;
+    // Am natürlichen Limit kein weiterer Aufbau
+    const possible = e.potential != null && e.potential >= 1 ? 0 : muscleKgPerWeek(this.c.sex, this.weight, e.level, this.muscleRate, this.cfg);
+    const m = Math.min(gain, possible);
     this.lean += m; this.muscle += m; this.fat += gain - m;
   }
 
@@ -127,8 +138,8 @@ class Sim {
   maintain(weeks: number) { this.seg('erhalt', weeks, () => {}); }
 }
 
-function bulkRate(phase: 'lean_bulk' | 'bulk', years: number, cfg: EngineConfig) {
-  return phaseConfig(phase, cfg).expectedRatePct![experienceLevel(years, cfg)];
+function bulkRate(phase: 'lean_bulk' | 'bulk', level: Experience, cfg: EngineConfig) {
+  return phaseConfig(phase, cfg).expectedRatePct![level];
 }
 
 /** Aufbauplan: ggf. erst Cut, dann Lean-Bulk-Blöcke mit Mini-Cuts */
@@ -142,8 +153,9 @@ function simulateGain(c: GoalClient, bf: number, weeks: number, cfg: EngineConfi
   }
   while (s.week < weeks) {
     const remaining = weeks - s.week;
-    const rate = rateOverride ?? bulkRate('lean_bulk', c.trainingYears + s.week / 52, cfg);
-    const phase: PhaseId = rateOverride && rateOverride > bulkRate('lean_bulk', c.trainingYears, cfg) ? 'bulk' : 'lean_bulk';
+    const level = s.exp.level;
+    const rate = rateOverride ?? bulkRate('lean_bulk', level, cfg);
+    const phase: PhaseId = rateOverride && rateOverride > bulkRate('lean_bulk', level, cfg) ? 'bulk' : 'lean_bulk';
     // Bulk bis KFA-Obergrenze, max. 16 Wochen am Stück
     let n = 0;
     while (n < Math.min(16, remaining) && s.bf < cfg.bulkCeilingBf[c.sex]) { s.bulk(phase, rate, 1); n++; }
@@ -167,7 +179,8 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   }
   const weeks = Math.max(1, Math.round(g.weeks));
   const months = weeks / WEEKS_PER_MONTH;
-  const level = experienceLabel[experienceLevel(c.trainingYears, cfg)];
+  const startExp = assessExperience({ trainingYears: c.trainingYears, sex: c.sex, heightCm: c.heightCm, ffmKg: bfEstimated ? undefined : c.weightKg * (1 - bf / 100) }, cfg);
+  const level = experienceLabel[startExp.level];
   const finish = (s: Sim, ampel: Ampel, headline: string, reasons: string[], alternatives: string[]): GoalPlan => ({
     ampel, headline, reasons, alternatives, warnings, bfEstimated,
     timeline: s.timeline.map(t => ({ ...t, startWeight: round1(t.startWeight), endWeight: round1(t.endWeight), startBf: round1(t.startBf), endBf: round1(t.endBf) })),
@@ -185,7 +198,8 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
       let needW = weeks;
       for (let w = weeks; w <= 520; w += 4) { needW = w; if (simulateGain(c, bf, w, cfg, 'mid').s.muscle >= amount) break; }
       const reasons = [
-        `${level}: realistisch ca. ${fmt(lo.s.muscle, 1)}–${fmt(hi.s.muscle, 1)} kg Muskeln in ${fmt(months, 1)} Monaten (Aragon-Modell${c.sex === 'f' ? `, Frauen × ${cfg.femaleMuscleFactor}` : ''}; die Rate sinkt mit wachsender Trainingserfahrung).`,
+        `${level}: realistisch ca. ${fmt(lo.s.muscle, 1)}–${fmt(hi.s.muscle, 1)} kg Muskeln in ${fmt(months, 1)} Monaten (Aragon-Modell${c.sex === 'f' ? `, Frauen × ${cfg.femaleMuscleFactor}` : ''}; die Rate sinkt, je näher das natürliche Limit kommt).`,
+        startExp.why,
         ...mid.reasons,
       ];
       if (mid.reasons.some(r => r.includes('zuerst Cut'))) reasons.push('Im Cut wird konservativ kein Muskelaufbau angerechnet. Bei Wiedereinsteigern und hohem KFA ist eine leichte Rekomposition möglich.');

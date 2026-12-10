@@ -2,7 +2,7 @@ import { defaultConfig, type EngineConfig } from './config';
 import { bfAccuracy, fatFreeMass, referenceWeight } from './bodyComp';
 import { calcBmr } from './bmr';
 import { calcTdee } from './tdee';
-import { experienceLevel, phaseTarget, type PhaseTarget } from './phases';
+import { assessExperience, phaseTarget, type ExperienceAssessment, type PhaseTarget } from './phases';
 import { calcMacros, type MacroResult } from './macros';
 import { clientWarnings, phaseWarnings, type Warning } from './safety';
 import { ageAt, ex } from './util';
@@ -32,7 +32,8 @@ export interface PhaseResult {
 
 export interface ClientResult {
   age: number;
-  experience: ReturnType<typeof experienceLevel>;
+  experience: ExperienceAssessment['level'];
+  experienceDetail: ExperienceAssessment;
   ffm?: Explained;
   bfAccuracy?: ReturnType<typeof bfAccuracy>;
   referenceWeight: Explained;
@@ -54,7 +55,11 @@ export function calculateClient(
   input: ClientInput, today: Date, cfg: EngineConfig = defaultConfig, tdeeOverride?: Explained,
 ): ClientResult {
   const age = ageAt(input.birthDate, today);
-  const experience = experienceLevel(input.trainingYears, cfg);
+  const experienceDetail = assessExperience({
+    trainingYears: input.trainingYears, sex: input.sex, heightCm: input.heightCm,
+    ffmKg: input.bodyFatPct != null ? fatFreeMass(input.weightKg, input.bodyFatPct) : undefined,
+  }, cfg);
+  const experience = experienceDetail.level;
   const bmr = calcBmr({ ...input, age }, cfg);
   const tdeeDetail = calcTdee(input, bmr.main.value, cfg);
   const tdee = tdeeOverride ?? tdeeDetail.main;
@@ -84,7 +89,7 @@ export function calculateClient(
     ? ex('Fettfreie Masse (FFM)', fatFreeMass(input.weightKg, input.bodyFatPct), 'kg', `Gewicht × (1 − KFA) = ${input.weightKg} × (1 − ${input.bodyFatPct / 100}).`)
     : undefined;
   return {
-    age, experience, ffm,
+    age, experience, experienceDetail, ffm,
     bfAccuracy: input.bodyFatPct != null ? bfAccuracy(input.bodyFatMethod, cfg) : undefined,
     referenceWeight: ref, bmr, tdeeDetail, tdee, phases,
     warnings: [...clientWarnings({ sex: input.sex, age, bodyFatPct: input.bodyFatPct, safety: input.safety, weeksInDeficit: input.weeksInDeficit }, cfg),

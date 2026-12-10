@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   mifflin, katchMcArdle, cunningham, tenHaafWeight, tenHaafFfm, calcBmr, navyBodyFat, fatFreeMass, referenceWeight,
   calcTdee, netMetKcal, stepsKcal, phaseTarget, experienceLevel, calcMacros, adaptiveTdee, weekWeight, slope,
-  suggestAdjustment, planGoal, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
+  suggestAdjustment, planGoal, assessExperience, normalizedFfmi, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
   type ClientInput,
 } from '..';
 
@@ -100,6 +100,33 @@ describe('Gesamtumsatz', () => {
     const a = calcTdee({ weightKg: 80, heightCm: 180, activity: base }, 1800).main.value;
     const b = calcTdee({ weightKg: 80, heightCm: 180, activity: { ...base, stepsIncludeCardio: true } }, 1800).main.value;
     expect(a).toBeGreaterThan(b);
+  });
+});
+
+describe('Erfahrung nach natürlichem Limit (FFMI)', () => {
+  it('Normalisierter FFMI nach Kouri 1995', () => {
+    expect(normalizedFfmi(69.7, 180)).toBeCloseTo(69.7 / 3.24, 6);
+    expect(normalizedFfmi(60, 170)).toBeCloseTo(60 / 2.89 + 6.1 * 0.1, 6);
+  });
+  it('Potenzial: untrainiert 0 %, am Limit 100 %', () => {
+    expect(assessExperience({ trainingYears: 0, sex: 'm', heightCm: 180, ffmKg: 18.5 * 3.24 }).potential).toBeCloseTo(0, 6);
+    expect(assessExperience({ trainingYears: 5, sex: 'm', heightCm: 180, ffmKg: 25 * 3.24 }).potential).toBeCloseTo(1, 6);
+  });
+  it('Stufen: < 50 % Anfänger, ab 50 % Fortgeschritten, ab 80 % Erfahren', () => {
+    const at = (p: number) => assessExperience({ trainingYears: 0, sex: 'm', heightCm: 180, ffmKg: (18.5 + p * 6.5) * 3.24 }).level;
+    expect(at(0.3)).toBe('anfaenger');
+    expect(at(0.6)).toBe('fortgeschritten');
+    expect(at(0.85)).toBe('erfahren');
+  });
+  it('Ab 1 Trainingsjahr mindestens Fortgeschritten', () => {
+    expect(assessExperience({ trainingYears: 3, sex: 'm', heightCm: 180, ffmKg: 69.7 }).level).toBe('fortgeschritten');
+  });
+  it('Ohne KFA: Fallback auf Trainingsjahre', () => {
+    expect(assessExperience({ trainingYears: 3, sex: 'm', heightCm: 180 }).level).toBe('erfahren');
+  });
+  it('Am Limit kein weiterer Muskelaufbau im Ziel-Planer', () => {
+    const g = planGoal({ sex: 'm', age: 30, heightCm: 180, weightKg: 85, bodyFatPct: 4.7, trainingYears: 10 }, { type: 'muskel', amountKg: 1, weeks: 20 });
+    expect(g.end.muscleKg).toBeLessThan(0.3);
   });
 });
 

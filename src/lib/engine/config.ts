@@ -30,8 +30,19 @@ export const defaultConfig = {
   /** Thermischer Effekt der Nahrung als Anteil am Gesamtumsatz */
   tef: 0.1,
 
-  /** Erfahrungsstufen nach Jahren konsequenten Trainings (Untergrenzen) */
+  /** Erfahrungsstufen nach Jahren (nur Fallback ohne KFA) */
   experienceYears: { fortgeschritten: 1, erfahren: 3 },
+  /**
+   * Natürliches Limit über den normalisierten FFMI (Kouri et al. 1995: Männer ca. 25).
+   * Frauen: kein harter Literaturwert; Harty et al. 2019: 97,5. Perzentile bei College-Athletinnen 23,9 → 22 als realistisches Limit.
+   * Untrainierter Ausgangswert: Kyle et al. 2003, Normalbereich Männer 16,7–19,8, Frauen 14,6–16,8.
+   */
+  ffmi: {
+    limit: { m: 25, f: 22 },
+    untrained: { m: 18.5, f: 15.5 },
+    /** Ab diesem Anteil des Potenzials (zwischen untrainiert und Limit) gilt die Stufe */
+    levelThresholds: { fortgeschritten: 0.5, erfahren: 0.8 },
+  },
 
   /** Genauigkeit der KFA-Messmethoden (typischer Fehler in %-Punkten) */
   bfMethodAccuracy: {
