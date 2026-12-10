@@ -7,6 +7,7 @@ import { daysBetween, weekWeight } from '../../lib/engine';
 import { Button, Card, Empty, Field, NumInput, Segmented, Select, TextArea, TextInput, Why, cx, kcal, n0, n1 } from '../../ui/kit';
 import { bfMethodOptions } from '../ClientForm';
 import type { TabProps } from './shared';
+import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 
 const PERF = { besser: '↑', gleich: '→', schlechter: '↓' } as const;
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -82,6 +83,7 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
 export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
   const [editing, setEditing] = useState<CheckInRecord | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const cc = useChartColors();
   const { activePhase, suggestion } = full;
 
   const data = useMemo(() => {
@@ -129,13 +131,25 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
 
       {suggestion && !dismissed && activePhase && (
         <Card className={cx(suggestion.kcalChange !== 0 ? 'ring-2 ring-amber-400' : '')}>
-          <div className="text-sm font-semibold">{suggestion.kcalChange !== 0 ? '💡 Anpassungsvorschlag' : '✅ Im Plan'}</div>
-          <p className="mt-1 text-sm">{suggestion.reason}</p>
-          {suggestion.extra.map((x, i) => <p key={i} className="mt-1 text-sm text-amber-800">• {x}</p>)}
+          <div className="text-base font-semibold">{suggestion.kcalChange !== 0 ? '💡 Anpassung empfohlen' : '✅ Im Plan'}</div>
           {suggestion.kcalChange !== 0 && (
-            <div className="mt-3 flex gap-2">
-              <Button small onClick={apply}>Übernehmen ({suggestion.kcalChange > 0 ? '+' : ''}{suggestion.kcalChange} kcal)</Button>
-              <Button small variant="secondary" onClick={() => setDismissed(true)}>Ignorieren</Button>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-[auto_1fr] sm:items-center">
+              <div className="tabular rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200">
+                <div className="text-xs font-medium text-amber-800">Neue Kalorien</div>
+                <div className="text-2xl font-bold text-amber-900">{kcal(activePhase.kcal)} → {kcal(activePhase.kcal + suggestion.kcalChange)} <span className="text-sm font-medium">kcal</span></div>
+              </div>
+              <div className="tabular text-sm text-slate-600">
+                Kohlenhydrate {suggestion.carbsChangeG > 0 ? '+' : ''}{n0(suggestion.carbsChangeG)} g
+                {suggestion.fatChangeG !== 0 && <> · Fett {suggestion.fatChangeG > 0 ? '+' : ''}{n0(suggestion.fatChangeG)} g</>} · Protein bleibt
+              </div>
+            </div>
+          )}
+          <p className="mt-3 text-sm">{suggestion.reason}</p>
+          {suggestion.extra.map((x, i) => <p key={i} className="mt-1 text-sm text-amber-800">💬 Tipp: {x}</p>)}
+          {suggestion.kcalChange !== 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button onClick={apply}>Übernehmen ({suggestion.kcalChange > 0 ? '+' : ''}{suggestion.kcalChange} kcal)</Button>
+              <Button variant="secondary" onClick={() => setDismissed(true)}>Ignorieren</Button>
             </div>
           )}
         </Card>
@@ -148,14 +162,14 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
           <div className="h-64">
             <ResponsiveContainer>
               <ComposedChart data={data} margin={{ left: -15, right: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="label" fontSize={11} />
-                <YAxis domain={['dataMin - 1', 'dataMax + 1']} fontSize={11} tickFormatter={v => n1(v)} />
-                <Tooltip formatter={(v) => Array.isArray(v) ? `${n1(Number(v[0]))}–${n1(Number(v[1]))} kg` : n1(Number(v)) + ' kg'} />
+                <CartesianGrid strokeDasharray="3 3" stroke={cc.grid} />
+                <XAxis dataKey="label" {...axisProps(cc)} />
+                <YAxis domain={['dataMin - 1', 'dataMax + 1']} {...axisProps(cc)} tickFormatter={v => n1(v)} />
+                <Tooltip {...tooltipProps(cc)} formatter={(v) => Array.isArray(v) ? `${n1(Number(v[0]))}–${n1(Number(v[1]))} kg` : n1(Number(v)) + ' kg'} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                {hasAny('range') && <Area isAnimationActive={false} dataKey="range" name="Spanne Tageswerte" fill="#99f6e4" stroke="none" fillOpacity={0.5} connectNulls />}
-                <Line isAnimationActive={false} dataKey="weight" name="7-Tage-Schnitt" stroke="#0f766e" strokeWidth={2.5} dot connectNulls />
-                {hasAny('soll') && <Line isAnimationActive={false} dataKey="soll" name="Soll" stroke="#f59e0b" strokeDasharray="6 4" dot={false} connectNulls />}
+                {hasAny('range') && <Area isAnimationActive={false} dataKey="range" name="Spanne Tageswerte" fill={cc.mainSoft} stroke="none" fillOpacity={0.5} connectNulls />}
+                <Line isAnimationActive={false} dataKey="weight" name="7-Tage-Schnitt" stroke={cc.main} strokeWidth={2.5} dot connectNulls />
+                {hasAny('soll') && <Line isAnimationActive={false} dataKey="soll" name="Soll" stroke={cc.accent} strokeDasharray="6 4" dot={false} connectNulls />}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -167,14 +181,14 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
               <div className="h-56">
                 <ResponsiveContainer>
                   <ComposedChart data={data} margin={{ left: -10, right: -10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="label" fontSize={11} />
-                    <YAxis yAxisId="k" fontSize={11} />
-                    <YAxis yAxisId="s" orientation="right" fontSize={11} />
-                    <Tooltip />
+                    <CartesianGrid strokeDasharray="3 3" stroke={cc.grid} />
+                    <XAxis dataKey="label" {...axisProps(cc)} />
+                    <YAxis yAxisId="k" {...axisProps(cc)} />
+                    <YAxis yAxisId="s" orientation="right" {...axisProps(cc)} />
+                    <Tooltip {...tooltipProps(cc)} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar isAnimationActive={false} yAxisId="k" dataKey="kcal" name="Ø kcal" fill="#7dd3fc" />
-                    {hasAny('steps') && <Line isAnimationActive={false} yAxisId="s" dataKey="steps" name="Ø Schritte" stroke="#6366f1" connectNulls />}
+                    <Bar isAnimationActive={false} yAxisId="k" dataKey="kcal" name="Ø kcal" fill={cc.sky} />
+                    {hasAny('steps') && <Line isAnimationActive={false} yAxisId="s" dataKey="steps" name="Ø Schritte" stroke={cc.accent2} connectNulls />}
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -185,16 +199,16 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
               <div className="h-56">
                 <ResponsiveContainer>
                   <ComposedChart data={data} margin={{ left: -15, right: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="label" fontSize={11} />
-                    <YAxis fontSize={11} domain={['dataMin - 2', 'dataMax + 2']} />
-                    <Tooltip />
+                    <CartesianGrid strokeDasharray="3 3" stroke={cc.grid} />
+                    <XAxis dataKey="label" {...axisProps(cc)} />
+                    <YAxis {...axisProps(cc)} domain={['dataMin - 2', 'dataMax + 2']} />
+                    <Tooltip {...tooltipProps(cc)} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    {hasAny('waist') && <Line isAnimationActive={false} dataKey="waist" name="Taille" stroke="#0f766e" connectNulls />}
-                    {hasAny('hip') && <Line isAnimationActive={false} dataKey="hip" name="Hüfte" stroke="#f59e0b" connectNulls />}
-                    {hasAny('chest') && <Line isAnimationActive={false} dataKey="chest" name="Brust" stroke="#6366f1" connectNulls />}
-                    {hasAny('arm') && <Line isAnimationActive={false} dataKey="arm" name="Arm" stroke="#ec4899" connectNulls />}
-                    {hasAny('thigh') && <Line isAnimationActive={false} dataKey="thigh" name="Oberschenkel" stroke="#84cc16" connectNulls />}
+                    {hasAny('waist') && <Line isAnimationActive={false} dataKey="waist" name="Taille" stroke={cc.main} connectNulls />}
+                    {hasAny('hip') && <Line isAnimationActive={false} dataKey="hip" name="Hüfte" stroke={cc.accent} connectNulls />}
+                    {hasAny('chest') && <Line isAnimationActive={false} dataKey="chest" name="Brust" stroke={cc.accent2} connectNulls />}
+                    {hasAny('arm') && <Line isAnimationActive={false} dataKey="arm" name="Arm" stroke={cc.accent3} connectNulls />}
+                    {hasAny('thigh') && <Line isAnimationActive={false} dataKey="thigh" name="Oberschenkel" stroke={cc.accent4} connectNulls />}
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -205,11 +219,11 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
               <div className="h-56">
                 <ResponsiveContainer>
                   <ComposedChart data={data} margin={{ left: -15, right: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="label" fontSize={11} />
-                    <YAxis fontSize={11} domain={['dataMin - 1', 'dataMax + 1']} />
-                    <Tooltip />
-                    <Line isAnimationActive={false} dataKey="bf" name="KFA" stroke="#ef4444" connectNulls />
+                    <CartesianGrid strokeDasharray="3 3" stroke={cc.grid} />
+                    <XAxis dataKey="label" {...axisProps(cc)} />
+                    <YAxis {...axisProps(cc)} domain={['dataMin - 1', 'dataMax + 1']} />
+                    <Tooltip {...tooltipProps(cc)} />
+                    <Line isAnimationActive={false} dataKey="bf" name="KFA" stroke={cc.red} connectNulls />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>

@@ -104,7 +104,7 @@ export default function ClientForm() {
       <div className="flex gap-1 overflow-x-auto pb-1">
         {STEPS.map((s, i) => (
           <button key={s} onClick={() => go(i)}
-            className={cx('shrink-0 rounded-full px-3 py-1 text-sm', i === step ? 'bg-brand-700 text-white' : i < step ? 'bg-brand-100 text-brand-800' : 'bg-slate-100 text-slate-500')}>
+            className={cx('shrink-0 rounded-full px-3 py-1 text-sm', i === step ? 'bg-brand-700 text-on-brand' : i < step ? 'bg-brand-100 text-brand-800' : 'bg-slate-100 text-slate-500')}>
             {i + 1}. {s}
           </button>
         ))}
@@ -140,7 +140,7 @@ export default function ClientForm() {
                 {f && <Field label="Hüfte (breiteste Stelle)"><NumInput value={p.hipCm} onChange={v => set('hipCm', v)} unit="cm" /></Field>}
               </Grid>
               {navy != null && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2 ring-1 ring-slate-200">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card p-2 ring-1 ring-slate-200">
                   <span className="text-sm">Navy-KFA: <b>{n1(navy)} %</b></span>
                   <Button small variant="secondary" onClick={() => { set('bodyFatPct', Math.round(navy * 10) / 10); set('bodyFatMethod', 'navy'); }}>Übernehmen</Button>
                 </div>
@@ -277,9 +277,11 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
           ? <Field label="Ziel-KFA"><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v })} unit="%" /></Field>
           : <Field label={g.type === 'muskel' ? 'Muskelzuwachs' : g.type === 'gewicht_zu' ? 'Gewichtszunahme' : 'Gewichtsabnahme'}><NumInput value={g.amountKg} onChange={v => up({ amountKg: v })} unit="kg" /></Field>}
         <Field label="Zeitraum">
-          <Segmented value={g.mode} onChange={v => up({ mode: v })} options={[{ value: 'monate', label: 'In X Monaten' }, { value: 'datum', label: 'Bis Datum (Event)' }]} />
+          <Segmented value={g.mode} onChange={v => up({ mode: v })} options={[{ value: 'asap', label: 'So schnell wie möglich' }, { value: 'monate', label: 'In X Monaten' }, { value: 'datum', label: 'Bis Datum (Event)' }]} />
         </Field>
-        {g.mode === 'monate'
+        {g.mode === 'asap'
+          ? <p className="text-sm text-slate-500">Die App sucht den schnellsten sinnvollen Weg (Muskel-Prio: so wenig Fett wie möglich) und berechnet die Dauer.</p>
+          : g.mode === 'monate'
           ? <Field label="Monate"><NumInput value={g.months} onChange={v => up({ months: v })} unit="Monate" /></Field>
           : <Grid>
             <Field label="Datum"><TextInput type="date" value={g.eventDate} onChange={v => up({ eventDate: v })} /></Field>

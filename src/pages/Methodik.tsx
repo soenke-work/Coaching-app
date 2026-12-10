@@ -42,6 +42,7 @@ export default function Methodik() {
           <li>TEF: {pct(c.tef)} % des Gesamtumsatzes.</li>
           <li>Fallback: BMR × PAL.</li>
           <li>Genau getrackte Aufnahme bei stabilem Gewicht hat Vorrang. Geschätzte Aufnahme zählt zu 50 %.</li>
+          <li>Manueller TDEE (im Ergebnis-Tab unter „Anpassen“) ersetzt die Formel als Startwert. Die Check-ins passen ihn danach genauso an.</li>
         </ul>
         <Src>Compendium of Physical Activities (Herrmann et al. 2024).</Src>
       </Card>
@@ -49,6 +50,7 @@ export default function Methodik() {
       <Card title="4. Adaptiver TDEE aus Check-ins">
         <F>TDEE_real = Ø Aufnahme − (Gewichtstrend kg/Tag × {c.kcalPerKg.toLocaleString('de-DE')})</F>
         <p className="text-sm">Trend per linearer Regression über die Wochenschnitte (7-Tage-Mittel) der letzten {c.adaptive.windowWeeks} Wochen. Ab {c.adaptive.minDays} Tagen Daten anteilig, ab {c.adaptive.fullWeightDays} Tagen vollständig. Die ersten {c.adaptive.waterPhaseDays} Tage einer neuen Phase werden ausgeklammert (Wasser, Glykogen).</p>
+        <p className="mt-2 text-sm">So passt sich der TDEE automatisch an: Nimmt jemand bei den getrackten Kalorien langsamer ab als geplant, sinkt der berechnete TDEE, und alle Phasenwerte im Ergebnis-Tab sinken mit. Für eine laufende Phase kommt zusätzlich ein Anpassungsvorschlag (siehe 9), den du mit einem Tipp übernimmst.</p>
         <Src>{c.kcalPerKg} kcal/kg: klassischer Richtwert (Wishnofsky 1958). Langfristig überschätzt er den Verlust (Hall 2008), deshalb wird über die Check-ins nachgesteuert.</Src>
       </Card>
 
@@ -99,8 +101,11 @@ export default function Methodik() {
           <li>KFA über {c.cutFirstBf.m} % (Männer) bzw. {c.cutFirstBf.f} % (Frauen): erst Cut auf ca. {c.cutFirstTargetBf.m}/{c.cutFirstTargetBf.f} %. Im Aufbau Mini-Cut ({c.miniCutWeeks} Wochen) ab {c.bulkCeilingBf.m}/{c.bulkCeilingBf.f} %.</li>
           <li>Diet Break: nach {c.dietBreak.afterWeeks} Wochen Defizit {c.dietBreak.lengthWeeks} Woche Erhalt. Im Cut stammen {pct(c.leanLossFraction)} % des Verlusts aus Magermasse.</li>
           <li>Ohne KFA wird er grob aus dem BMI geschätzt (Deurenberg 1991) und so gekennzeichnet.</li>
+          <li><b>„So schnell wie möglich“:</b> Die App simuliert Woche für Woche mehrere Strategien und nimmt die schnellste: Lean Bulk oder Bulk, jeweils mit Mini-Cuts; bei hohem KFA vorher Cut oder Rekomposition. Lean Bulk wird bevorzugt; ein Bulk nur, wenn er mehr als 4 Wochen schneller ist (typisch: sehr dünne Anfänger mit viel Potenzial).</li>
+          <li>Anteil des möglichen Muskelaufbaus je Phase (Anfänger/Fortgeschritten/Erfahren): Lean Bulk {c.muscleRateFactor.lean_bulk.anfaenger}/{c.muscleRateFactor.lean_bulk.fortgeschritten}/{c.muscleRateFactor.lean_bulk.erfahren}, Bulk {c.muscleRateFactor.bulk.anfaenger}/{c.muscleRateFactor.bulk.fortgeschritten}/{c.muscleRateFactor.bulk.erfahren}, Rekomposition {c.muscleRateFactor.rekomp.anfaenger}/{c.muscleRateFactor.rekomp.fortgeschritten}/{c.muscleRateFactor.rekomp.erfahren}, Cut {c.muscleRateFactor.cut.anfaenger}/{c.muscleRateFactor.cut.fortgeschritten}/{c.muscleRateFactor.cut.erfahren} (Cut nur bei hohem KFA).</li>
+          <li>Abnehmen „so schnell wie möglich“: harter Cut höchstens {c.maxHardCutWeeks} Wochen und nur bei ausreichendem KFA, danach normaler Cut, bei niedrigem KFA leichter Cut, mit Diet Breaks. Bei Essstörung in der Vorgeschichte oder Schwangerschaft/Stillzeit nie harter Cut.</li>
         </ul>
-        <Src>Aragon-Modell (Praxis-Heuristik, nicht peer-reviewed); Roberts et al. 2020 und Refalo et al. 2025 (relative Hypertrophie Frauen ≈ Männer, absolut weniger); Forbes (P-Ratio).</Src>
+        <Src>Aragon-Modell (Praxis-Heuristik, nicht peer-reviewed); Roberts et al. 2020 und Refalo et al. 2025 (relative Hypertrophie Frauen ≈ Männer, absolut weniger); Forbes (P-Ratio); Iraki et al. 2019 (Überschuss nach Trainingsstand); Helms et al. 2023, Sports Med Open (5 % vs. 15 % Überschuss: kaum Unterschied bei Muskeln, mehr Fett); Barakat et al. 2020, Strength Cond J (Rekomposition auch bei Trainierten möglich).</Src>
       </Card>
 
       <Card title="9. Anpassungen & Sicherheit">

@@ -46,7 +46,7 @@ export interface AdaptiveResult {
 export function adaptiveTdee(
   checkIns: CheckInData[],
   formulaTdee: number,
-  opts: { phaseStart?: string } = {},
+  opts: { phaseStart?: string; priorLabel?: string } = {},
   cfg: EngineConfig = defaultConfig,
 ): AdaptiveResult {
   const notes: string[] = [];
@@ -71,9 +71,10 @@ export function adaptiveTdee(
     const last = pts[pts.length - 1].date;
     pts = pts.filter(p => daysBetween(p.date, last) <= ac.windowWeeks * 7);
   }
+  const prior = opts.priorLabel ?? 'Formel';
   const fallback = (why: string): AdaptiveResult => ({
     available: false, blend: 0, notes: [...notes, why],
-    tdee: ex('Gesamtumsatz (TDEE)', formulaTdee, 'kcal', `Noch zu wenig Check-in-Daten, daher Formelwert. ${why}`),
+    tdee: ex('Gesamtumsatz (TDEE)', formulaTdee, 'kcal', `Noch zu wenig Check-in-Daten, daher ${prior === 'Formel' ? 'Formelwert' : prior}. ${why}`),
   });
   if (pts.length < 2) return fallback('Mindestens 2 Check-ins nötig.');
   const span = daysBetween(pts[0].date, pts[pts.length - 1].date);
@@ -91,11 +92,11 @@ export function adaptiveTdee(
   const tdeeReal = ex('Adaptiver TDEE', real, 'kcal',
     `Ø Aufnahme ${fmt(meanIntake)} kcal − Gewichtstrend ${fmt(trend, 2)} kg/Woche × ${fmt(cfg.kcalPerKg)} kcal ÷ 7 = ${fmt(real)} kcal (Trend per Regression über ${fmt(span)} Tage, ${pts.length} Check-ins).`);
   if (Math.abs(real - formulaTdee) / formulaTdee > 0.15)
-    notes.push(`Echter Verbrauch weicht ${fmt(((real - formulaTdee) / formulaTdee) * 100)} % von der Formel ab. Tracking prüfen oder Formel ist hier ungenau.`);
+    notes.push(`Echter Verbrauch weicht ${fmt(((real - formulaTdee) / formulaTdee) * 100)} % vom Startwert (${prior}) ab. Tracking prüfen, sonst ist der Startwert hier ungenau.`);
   return {
     available: true, tdeeReal, blend, trendKgPerWeek: trend, notes,
     tdee: ex('Gesamtumsatz (TDEE)', mixed, 'kcal', blend >= 1
       ? `Vollständig aus den Check-ins: ${tdeeReal.why}`
-      : `${fmt(blend * 100)} % adaptiv (${fmt(real)} kcal) + ${fmt((1 - blend) * 100)} % Formel (${fmt(formulaTdee)} kcal) = ${fmt(mixed)} kcal. Ab ${ac.fullWeightDays} Tagen Daten zählt nur noch der adaptive Wert.`),
+      : `${fmt(blend * 100)} % adaptiv (${fmt(real)} kcal) + ${fmt((1 - blend) * 100)} % ${prior} (${fmt(formulaTdee)} kcal) = ${fmt(mixed)} kcal. Ab ${ac.fullWeightDays} Tagen Daten zählt nur noch der adaptive Wert.`),
   };
 }

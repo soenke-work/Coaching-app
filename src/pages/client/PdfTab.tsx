@@ -43,7 +43,7 @@ export default function PdfTab({ client, checkIns, full, cfg }: TabProps) {
             <Segmented value={coach} onChange={setCoach} options={[{ value: false, label: 'Klienten-Version' }, { value: true, label: 'Coach-Version (mit Herleitungen)' }]} />
             <div className="flex flex-wrap gap-1.5">
               {ALL_PHASES.map(id => (
-                <button key={id} onClick={() => setPhase(id)} className={`rounded-lg px-2 py-1 text-xs ring-1 ${phase === id ? 'bg-brand-700 text-white ring-brand-700' : 'ring-slate-300'}`}>
+                <button key={id} onClick={() => setPhase(id)} className={`rounded-lg px-2 py-1 text-xs ring-1 ${phase === id ? 'bg-brand-700 text-on-brand ring-brand-700' : 'ring-slate-300'}`}>
                   {phaseConfig(id, cfg).label}{full.activePhase?.phase === id ? ' (aktiv)' : ''}
                 </button>
               ))}
@@ -58,7 +58,7 @@ export default function PdfTab({ client, checkIns, full, cfg }: TabProps) {
         </div>
       </Card>
 
-      <div id="print-area" className="mx-auto max-w-[210mm] overflow-x-auto bg-white p-5 sm:p-8 text-[13px] text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0">
+      <div id="print-area" className="light-scope mx-auto max-w-[210mm] overflow-x-auto bg-card p-5 sm:p-8 text-[13px] text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0">
         <div className="flex items-start justify-between border-b-2 border-brand-700 pb-3">
           <div>
             <div className="text-xl font-bold">Dein Plan: {client.name}</div>

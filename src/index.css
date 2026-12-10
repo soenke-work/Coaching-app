@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-brand-50: #f0fdfa;
   --color-brand-100: #ccfbf1;
@@ -7,6 +9,77 @@
   --color-brand-600: #0d9488;
   --color-brand-700: #0f766e;
   --color-brand-800: #115e59;
+  --color-card: #ffffff;
+  --color-on-brand: #ffffff;
+}
+
+/* ---------- Dark Mode „Graphit & Mint" ----------
+   Die Tailwind-Farbvariablen werden umgedreht, damit alle Klassen (bg-slate-50, text-slate-700 …)
+   automatisch passen. Graphit-Grautöne, Mint als Akzent. */
+.dark {
+  color-scheme: dark;
+  --color-card: #151b23;
+  --color-on-brand: #04201c;
+
+  --color-slate-50: #0b0f14;
+  --color-slate-100: #1c2430;
+  --color-slate-200: #263040;
+  --color-slate-300: #354255;
+  --color-slate-400: #64748b;
+  --color-slate-500: #8b98a9;
+  --color-slate-600: #a7b3c2;
+  --color-slate-700: #c9d3de;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #e8eef4;
+
+  --color-brand-50: #0f2a28;
+  --color-brand-100: #134e4a;
+  --color-brand-500: #2dd4bf;
+  --color-brand-600: #2dd4bf;
+  --color-brand-700: #2dd4bf;
+  --color-brand-800: #5eead4;
+
+  /* Hinweis-/Warnfarben: dunkle Flächen, helle Schrift */
+  --color-red-50: #2a1418;
+  --color-red-200: #5c2328;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-amber-50: #2a2210;
+  --color-amber-200: #5c4613;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-sky-50: #0f2230;
+  --color-sky-200: #1e4a66;
+  --color-sky-900: #e0f2fe;
+  --color-rose-50: #2a141c;
+  --color-rose-700: #fda4af;
+  --color-emerald-600: #34d399;
+  --color-emerald-700: #6ee7b7;
+}
+.dark .shadow-sm { --tw-shadow-color: transparent; }
+/* Löschen-Button bleibt kräftig rot mit weißer Schrift */
+.dark .bg-red-600.text-white { background-color: #dc2626; }
+.dark .hover\:bg-red-700:hover { background-color: #b91c1c; }
+
+/* PDF-Vorschau und Druck bleiben immer hell (Papier) */
+.light-scope {
+  color-scheme: light;
+  --color-card: #ffffff;
+  --color-on-brand: #ffffff;
+  --color-slate-50: #f8fafc; --color-slate-100: #f1f5f9; --color-slate-200: #e2e8f0; --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8; --color-slate-500: #64748b; --color-slate-600: #475569; --color-slate-700: #334155;
+  --color-slate-800: #1e293b; --color-slate-900: #0f172a;
+  --color-brand-50: #f0fdfa; --color-brand-100: #ccfbf1; --color-brand-500: #14b8a6; --color-brand-600: #0d9488;
+  --color-brand-700: #0f766e; --color-brand-800: #115e59;
+  --color-red-50: #fef2f2; --color-red-200: #fecaca; --color-red-600: #dc2626; --color-red-700: #b91c1c; --color-red-800: #991b1b;
+  --color-amber-50: #fffbeb; --color-amber-200: #fde68a; --color-amber-700: #b45309; --color-amber-800: #92400e; --color-amber-900: #78350f;
+  --color-sky-50: #f0f9ff; --color-sky-200: #bae6fd; --color-sky-900: #0c4a6e;
+  --color-rose-50: #fff1f2; --color-rose-700: #be123c;
+  --color-emerald-600: #059669; --color-emerald-700: #047857;
+  background: #fff;
+  color: #0f172a;
 }
 
 html, body, #root { min-height: 100%; }
@@ -22,10 +95,11 @@ table td .whitespace-normal, table td span.block { white-space: normal; }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 .safe-top { padding-top: env(safe-area-inset-top); }
 input, select, textarea { font-size: 16px; } /* verhindert Zoom auf iPhone */
+input[type="date"] { min-height: 2.75rem; }
 
 @media print {
   @page { size: A4; margin: 14mm; }
-  body { background: white; }
+  html, body { background: white !important; }
   body * { visibility: hidden; }
   #print-area, #print-area * { visibility: visible; }
   #print-area { position: absolute; left: 0; top: 0; width: 100%; }

@@ -323,3 +323,40 @@ describe('Gesamtberechnung', () => {
     expect(b.phases.normaler_cut.target.kcal.value).toBeGreaterThan(a.phases.normaler_cut.target.kcal.value);
   });
 });
+
+describe('Ziel-Planer: so schnell wie möglich', () => {
+  const man = { sex: 'm' as const, age: 25, heightCm: 180, weightKg: 85, bodyFatPct: 18, trainingYears: 3 };
+  it('Muskeln ohne Zeitvorgabe: Dauer wird berechnet, Lean Bulk für Fortgeschrittene', () => {
+    const g = planGoal(man, { type: 'muskel', amountKg: 5 });
+    expect(g.asap).toBe(true);
+    expect(g.end.muscleKg).toBeGreaterThanOrEqual(4.95);
+    expect(g.totalWeeks).toBeGreaterThan(20);
+    expect(g.totalWeeks).toBeLessThan(80);
+    expect(g.strategies?.find(s => s.chosen)?.name).toBe('Lean Bulk + Mini-Cuts');
+    expect(g.series[0].week).toBe(0);
+    expect(g.series.at(-1)!.week).toBe(g.totalWeeks);
+  });
+  it('dünner Anfänger: Bulk ist deutlich schneller und wird gewählt', () => {
+    const g = planGoal({ sex: 'm', age: 20, heightCm: 175, weightKg: 65, bodyFatPct: 11, trainingYears: 0 }, { type: 'muskel', amountKg: 8 });
+    expect(g.strategies?.find(s => s.chosen)?.name).toBe('Bulk + Mini-Cuts');
+  });
+  it('hoher KFA: erst Cut, dann Aufbau; KFA-Obergrenze wird nicht dauerhaft überschritten', () => {
+    const g = planGoal({ ...man, age: 40, heightCm: 182, weightKg: 105, bodyFatPct: 30, trainingYears: 1 }, { type: 'muskel', amountKg: 6 });
+    expect(g.timeline[0].phase).toBe('normaler_cut');
+    expect(Math.max(...g.series.filter(p => p.week > 40).map(p => p.bfPct))).toBeLessThan(19);
+  });
+  it('Muskelziel über dem natürlichen Limit ist rot', () => {
+    expect(planGoal({ ...man, bodyFatPct: 10, trainingYears: 10, weightKg: 92 }, { type: 'muskel', amountKg: 25 }).ampel).toBe('rot');
+  });
+  it('Abnehmen ohne Zeitvorgabe: schneller als durchgehend normaler Cut, harter Cut max. 8 Wochen', () => {
+    const g = planGoal({ sex: 'f', age: 32, heightCm: 168, weightKg: 68, bodyFatPct: 28, trainingYears: 0.5 }, { type: 'gewicht_ab', amountKg: 6 });
+    const [fast, normal] = g.strategies!;
+    expect(fast.weeks).toBeLessThan(normal.weeks);
+    const hard = g.timeline.filter(t => t.phase === 'harter_cut').reduce((a, t) => a + t.weeks, 0);
+    expect(hard).toBeLessThanOrEqual(8);
+  });
+  it('kein harter Cut bei Essstörungs-Vorgeschichte (noHardCut)', () => {
+    const g = planGoal({ sex: 'f', age: 32, heightCm: 168, weightKg: 68, bodyFatPct: 28, trainingYears: 0.5, noHardCut: true }, { type: 'gewicht_ab', amountKg: 6 });
+    expect(g.timeline.some(t => t.phase === 'harter_cut')).toBe(false);
+  });
+});

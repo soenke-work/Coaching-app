@@ -11,7 +11,7 @@ export const kcal = (v: number | undefined) => (v == null || isNaN(v) ? '–' : 
 
 export function Card({ children, className, title, action }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode }) {
   return (
-    <section className={cx('rounded-2xl bg-white shadow-sm ring-1 ring-slate-200', className)}>
+    <section className={cx('rounded-2xl bg-card shadow-sm ring-1 ring-slate-200', className)}>
       {(title || action) && (
         <div className="flex items-center justify-between gap-2 px-4 pt-4">
           {title && <h2 className="text-base font-semibold text-slate-800">{title}</h2>}
@@ -28,8 +28,8 @@ export function Button({ children, onClick, variant = 'primary', type = 'button'
   type?: 'button' | 'submit'; disabled?: boolean; className?: string; small?: boolean;
 }) {
   const v = {
-    primary: 'bg-brand-700 text-white hover:bg-brand-800 disabled:bg-slate-300',
-    secondary: 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50',
+    primary: 'bg-brand-700 text-on-brand hover:bg-brand-800 disabled:bg-slate-300',
+    secondary: 'bg-card text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50',
     danger: 'bg-red-600 text-white hover:bg-red-700',
     ghost: 'text-brand-700 hover:bg-brand-50',
   }[variant];
@@ -54,7 +54,7 @@ export function Field({ label, hint, children, className, group }: { label: stri
   );
 }
 
-const inputCls = 'w-full rounded-xl border-0 bg-slate-50 px-3 py-2.5 ring-1 ring-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-600 outline-none';
+const inputCls = 'w-full rounded-xl border-0 bg-slate-50 px-3 py-2.5 ring-1 ring-slate-300 focus:bg-card focus:ring-2 focus:ring-brand-600 outline-none';
 
 export function TextInput({ value, onChange, placeholder, type = 'text' }: { value?: string; onChange: (v: string) => void; placeholder?: string; type?: string }) {
   return <input type={type} className={inputCls} value={value ?? ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />;
@@ -97,7 +97,7 @@ export function Segmented<T extends string | number | boolean>({ value, onChange
     <div className="flex flex-wrap gap-1.5">
       {options.map(o => (
         <button type="button" key={String(o.value)} onClick={() => onChange(o.value)}
-          className={cx('rounded-xl px-3 py-2 text-sm ring-1 transition', value === o.value ? 'bg-brand-700 text-white ring-brand-700' : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50')}>
+          className={cx('rounded-xl px-3 py-2 text-sm ring-1 transition', value === o.value ? 'bg-brand-700 text-on-brand ring-brand-700' : 'bg-card text-slate-700 ring-slate-300 hover:bg-slate-50')}>
           {o.label}
         </button>
       ))}
@@ -111,7 +111,7 @@ export function Toggle({ checked, onChange, label }: { checked?: boolean; onChan
       <span className="text-sm text-slate-700">{label}</span>
       <button type="button" role="switch" aria-checked={!!checked} onClick={() => onChange(!checked)}
         className={cx('relative h-7 w-12 shrink-0 rounded-full transition', checked ? 'bg-brand-600' : 'bg-slate-300')}>
-        <span className={cx('absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition', checked ? 'left-[22px]' : 'left-0.5')} />
+        <span className={cx('absolute top-0.5 h-6 w-6 rounded-full bg-[#fff] shadow transition', checked ? 'left-[22px]' : 'left-0.5')} />
       </button>
     </label>
   );
@@ -157,7 +157,7 @@ export function Warnings({ items }: { items: Warning[] }) {
 
 export function AmpelBadge({ ampel }: { ampel: 'gruen' | 'gelb' | 'rot' }) {
   const m = { gruen: ['bg-emerald-500', 'realistisch'], gelb: ['bg-amber-400', 'ambitioniert'], rot: ['bg-red-500', 'unrealistisch'] }[ampel];
-  return <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-sm font-medium ring-1 ring-slate-200"><span className={cx('h-3 w-3 rounded-full', m[0])} />{m[1]}</span>;
+  return <span className="inline-flex items-center gap-2 rounded-full bg-card px-3 py-1 text-sm font-medium ring-1 ring-slate-200"><span className={cx('h-3 w-3 rounded-full', m[0])} />{m[1]}</span>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {

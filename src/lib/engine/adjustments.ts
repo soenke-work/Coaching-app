@@ -80,6 +80,15 @@ export function suggestAdjustment(
   const label = isCut(p.phase)
     ? (kcal < 0 ? `Abnahme ${dir}` : 'Abnahme zu schnell')
     : (kcal < 0 ? 'Zunahme zu schnell' : 'Zunahme zu langsam');
+  // genau ein praktischer Tipp zur Anpassung
+  const tip = isCut(p.phase)
+    ? (kcal < 0
+      ? 'Vorher kurz prüfen: Wird alles getrackt (Öl, Soßen, Getränke, Wochenende) und stimmen die Schritte? Oft liegt es daran und nicht am Stoffwechsel.'
+      : 'Zu schnelle Abnahme kostet eher Muskeln und Leistung: Protein hoch halten und auf Kraftwerte im Training achten.')
+    : (kcal > 0
+      ? 'Mehr Kalorien gelingen am leichtesten über energiedichte Kohlenhydrate (Reis, Haferflocken, Brot, Saft) statt über größere Portionen.'
+      : 'Mehr Zunahme bringt hier vor allem Fett, nicht mehr Muskeln. Schritte stabil halten.');
+  extra.push(tip);
   return {
     kcalChange: kcal, carbsChangeG: carbsG, fatChangeG: fatG, actualRatePct: actual, targetRatePct: tgt, extra,
     reason: `${label} seit ${rates.length} Wochen (Ist ${fmt(actual, 2)} % vs. Soll ${fmt(tgt, 2)} % KG/Woche). Differenz ${fmt(diffKgWeek, 2)} kg/Woche × ${fmt(cfg.kcalPerKg)} ÷ 7 ≈ ${fmt((diffKgWeek * cfg.kcalPerKg) / 7)} kcal/Tag, begrenzt auf ±${a.maxStepKcal} kcal pro Schritt → ${kcal > 0 ? '+' : ''}${kcal} kcal (${carbsG > 0 ? '+' : ''}${carbsG} g Kohlenhydrate${fatG ? `, ${fatG} g Fett` : ''}).`,

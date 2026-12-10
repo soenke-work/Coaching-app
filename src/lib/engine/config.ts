@@ -153,6 +153,24 @@ export const defaultConfig = {
   femaleMuscleFactor: 0.75,
   /** Anteil Magermasse am Gewichtsverlust im Cut (bei hohem Protein + Krafttraining) */
   leanLossFraction: 0.1,
+  /**
+   * Anteil der maximal möglichen Muskelzunahme je Phase und Erfahrung (Heuristik).
+   * Lean Bulk: Anfänger profitieren noch etwas von mehr Überschuss (Iraki 2019), Trainierte kaum (Helms 2023).
+   * Rekomp/Cut: Muskelaufbau im Defizit v. a. bei Anfängern/Wiedereinsteigern mit höherem KFA (Barakat 2020).
+   */
+  muscleRateFactor: {
+    lean_bulk: { anfaenger: 0.85, fortgeschritten: 0.95, erfahren: 1 },
+    bulk: { anfaenger: 1, fortgeschritten: 1, erfahren: 1 },
+    rekomp: { anfaenger: 0.5, fortgeschritten: 0.25, erfahren: 0.1 },
+    /** nur wenn KFA über „erst Cut“-Schwelle */
+    cut: { anfaenger: 0.25, fortgeschritten: 0, erfahren: 0 },
+  } as Record<'lean_bulk' | 'bulk' | 'rekomp' | 'cut', Record<Experience, number>>,
+  /** Rekomp: leichte Abnahme pro Woche in % KG */
+  recompRatePct: 0.1,
+  /** Rekomp-Phase im Ziel-Planer höchstens so lange, danach Cut */
+  maxRecompWeeks: 26,
+  /** Planungshorizont für „so schnell wie möglich“ */
+  maxPlanWeeks: 520,
 
   /** Ab diesem KFA zuerst Cut empfehlen */
   cutFirstBf: { m: 20, f: 30 },

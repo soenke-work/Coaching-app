@@ -41,6 +41,9 @@ export interface ClientProfile {
   stress?: number;
   weeksInDeficit?: number;
   currentIntakeKcal?: number;
+  /** manuell festgelegter TDEE (ersetzt den Formelwert als Startwert; Check-ins passen ihn weiter an) */
+  tdeeManualKcal?: number;
+  tdeeManualNote?: string;
   weightStable?: boolean;
   tracking?: TrackingQuality;
   dietForm?: 'omnivor' | 'vegetarisch' | 'vegan';
@@ -62,7 +65,7 @@ export interface GoalSettings {
   type: GoalType;
   amountKg?: number;
   targetBfPct?: number;
-  mode: 'monate' | 'datum';
+  mode: 'monate' | 'datum' | 'asap';
   months?: number;
   eventDate?: string;
   eventName?: string;

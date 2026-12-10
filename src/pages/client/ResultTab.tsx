@@ -1,14 +1,24 @@
 import { useState } from 'react';
 import { ALL_PHASES, phaseConfig, experienceLabel, type PhaseId } from '../../lib/engine';
-import { newId, savePhase, todayIso } from '../../data/db';
+import { newId, saveClient, savePhase, todayIso } from '../../data/db';
+import { Link } from 'react-router-dom';
+import { GoalHero } from './GoalTab';
 import type { PhaseRecord } from '../../data/types';
-import { Button, Card, Row, Warnings, Why, cx, kcal, n0, n1 } from '../../ui/kit';
+import { Button, Card, Field, NumInput, Row, TextInput, Warnings, Why, cx, kcal, n0, n1 } from '../../ui/kit';
 import type { TabProps } from './shared';
 
 export default function ResultTab({ client, full, phases, cfg }: TabProps) {
-  const { result: r, cur, adaptive, activePhase } = full;
+  const { result: r, cur, adaptive, activePhase, suggestion, goal } = full;
   const [open, setOpen] = useState<PhaseId | null>(null);
   const [showBmr, setShowBmr] = useState(false);
+  const p = client.profile;
+  const [editTdee, setEditTdee] = useState(false);
+  const [tdeeDraft, setTdeeDraft] = useState<number | undefined>(p.tdeeManualKcal);
+  const [noteDraft, setNoteDraft] = useState(p.tdeeManualNote ?? '');
+  const saveTdee = async () => {
+    await saveClient({ ...client, profile: { ...p, tdeeManualKcal: tdeeDraft && tdeeDraft > 800 ? Math.round(tdeeDraft) : undefined, tdeeManualNote: noteDraft.trim() || undefined } });
+    setEditTdee(false);
+  };
   const e = r.experienceDetail;
 
   const startPhase = async (id: PhaseId) => {
@@ -30,6 +40,13 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
 
   return (
     <div className="space-y-4">
+      {suggestion && suggestion.kcalChange !== 0 && (
+        <Link to={`/klient/${client.id}/checkins`} className="flex items-center justify-between gap-3 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200">
+          <span className="text-sm text-amber-900"><b>Anpassung empfohlen: {suggestion.kcalChange > 0 ? '+' : ''}{n0(suggestion.kcalChange)} kcal/Tag.</b> {suggestion.reason.split(" (Ist")[0]}.</span>
+          <span className="shrink-0 text-sm font-semibold text-amber-800">Ansehen →</span>
+        </Link>
+      )}
+      {goal && <GoalHero plan={goal} goal={client.goal} action={<Link to={`/klient/${client.id}/ziel`} className="text-sm font-medium text-brand-700">Ziel-Planer →</Link>} />}
       <Warnings items={r.warnings} />
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -48,13 +65,25 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           <Row label="Spanne der Formeln" value={`± ${n0(r.bmr.spread.value / 2)}`} unit="kcal" why={r.bmr.spread.why} />
         </Card>
 
-        <Card title="Gesamtumsatz (TDEE)">
+        <Card title="Gesamtumsatz (TDEE)" action={<Button small variant="ghost" onClick={() => setEditTdee(!editTdee)}>{editTdee ? 'Schließen' : '✏️ Anpassen'}</Button>}>
           <Row label="Verwendet" value={kcal(r.tdee.value)} unit="kcal" why={r.tdee.why} strong />
           {r.tdeeDetail.components.slice(1).map(c => <Row key={c.label} label={'+ ' + c.label} value={n0(c.value)} unit="kcal" why={c.why} />)}
-          {adaptive.available && <Row label="Formel ohne Check-ins" value={kcal(r.tdeeDetail.main.value)} unit="kcal" why={r.tdeeDetail.main.why} />}
+          {(adaptive.available || p.tdeeManualKcal) && <Row label="Formel ohne Check-ins" value={kcal(r.tdeeDetail.main.value)} unit="kcal" why={r.tdeeDetail.main.why} />}
+          {p.tdeeManualKcal && <Row label="Manueller Startwert" value={kcal(p.tdeeManualKcal)} unit="kcal" why={p.tdeeManualNote} />}
           <p className="mt-2 text-xs text-slate-500">
-            {adaptive.available ? `Adaptiv aus Check-ins: ${n0(adaptive.blend * 100)} % Gewichtung.` : adaptive.notes[adaptive.notes.length - 1]}
+            {adaptive.available ? `Passt sich automatisch an: ${n0(adaptive.blend * 100)} % aus den Check-ins (echte Gewichtsentwicklung + Kalorien).` : adaptive.notes[adaptive.notes.length - 1]}
           </p>
+          {editTdee && (
+            <div className="mt-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+              <p className="text-xs text-slate-600">Eigenen TDEE festlegen, z. B. wenn du aus Erfahrung weißt, dass die Formel nicht passt. Er ersetzt die Formel als Startwert, die Check-ins passen ihn danach weiter an. Leer lassen = Formel.</p>
+              <Field label="Manueller TDEE"><NumInput value={tdeeDraft} onChange={setTdeeDraft} unit="kcal" placeholder={kcal(r.tdeeDetail.main.value)} step="int" /></Field>
+              <Field label="Grund (optional)"><TextInput value={noteDraft} onChange={setNoteDraft} placeholder="z. B. hält Gewicht bei 2.600 kcal" /></Field>
+              <div className="flex gap-2">
+                <Button small onClick={saveTdee}>Speichern</Button>
+                {p.tdeeManualKcal && <Button small variant="secondary" onClick={() => { setTdeeDraft(undefined); setNoteDraft(''); void saveClient({ ...client, profile: { ...p, tdeeManualKcal: undefined, tdeeManualNote: undefined } }); setEditTdee(false); }}>Zurück zur Formel</Button>}
+              </div>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -69,14 +98,14 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           const active = activePhase?.phase === id;
           const isOpen = open === id;
           return (
-            <div key={id} className={cx('rounded-2xl bg-white p-4 shadow-sm ring-1 transition', active ? 'ring-2 ring-brand-600' : 'ring-slate-200', isOpen && 'sm:col-span-2')}>
+            <div key={id} className={cx('rounded-2xl bg-card p-4 shadow-sm ring-1 transition', active ? 'ring-2 ring-brand-600' : 'ring-slate-200', isOpen && 'sm:col-span-2')}>
               <button className="w-full text-left" onClick={() => setOpen(isOpen ? null : id)}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-semibold">{pr.target.label}</div>
                     <div className="text-xs text-slate-500">{pr.target.ratePctPerWeek === 0 ? 'Gewicht halten' : `${pr.target.ratePctPerWeek > 0 ? '+' : ''}${n1(pr.target.rateKgPerWeek)} kg/Woche (${pr.target.ratePctPerWeek > 0 ? '+' : ''}${pr.target.ratePctPerWeek.toLocaleString('de-DE')} %)`}</div>
                   </div>
-                  {active && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-white">aktiv</span>}
+                  {active && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-on-brand">aktiv</span>}
                 </div>
                 <div className="tabular mt-3 text-3xl font-bold">{kcal(pr.target.kcal.value)}<span className="ml-1 text-base font-normal text-slate-500">kcal</span></div>
                 <div className="tabular mt-2 grid grid-cols-3 gap-1 text-center text-sm">

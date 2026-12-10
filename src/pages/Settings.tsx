@@ -4,8 +4,9 @@ import { db, exportAll, mergeData, saveSettings } from '../data/db';
 import { decrypt, encrypt, syncNow, testConnection, type EncFile } from '../data/sync';
 import { defaultConfig, type PhaseConfig } from '../lib/engine';
 import { useConfig, useSettings } from '../ui/hooks';
-import { Button, Card, Field, NumInput, TextInput } from '../ui/kit';
+import { Button, Card, Field, NumInput, Segmented, TextInput } from '../ui/kit';
 import { useSyncState } from '../ui/SyncStatus';
+import { useTheme, type ThemeMode } from '../ui/theme';
 import { download } from './client/ProfileTab';
 
 function SyncCard() {
@@ -222,12 +223,25 @@ function ConfigCard() {
   );
 }
 
+function ThemeCard() {
+  const { mode, setMode } = useTheme();
+  return (
+    <Card title="Darstellung">
+      <Segmented<ThemeMode> value={mode} onChange={setMode} options={[
+        { value: 'system', label: '📱 Nach Gerät' }, { value: 'dark', label: '🌙 Dunkel' }, { value: 'light', label: '☀️ Hell' },
+      ]} />
+      <p className="mt-2 text-xs text-slate-500">„Nach Gerät“ folgt automatisch dem Hell/Dunkel-Modus von iPhone bzw. Mac. Die PDF bleibt immer hell. Gilt nur für dieses Gerät.</p>
+    </Card>
+  );
+}
+
 export default function Settings() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Einstellungen</h1>
       <SyncCard />
       <div className="grid gap-4 md:grid-cols-2">
+        <ThemeCard />
         <CoachCard />
         <BackupCard />
       </div>

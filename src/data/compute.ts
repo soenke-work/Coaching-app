@@ -1,5 +1,5 @@
 import {
-  adaptiveTdee, calculateClient, defaultConfig, planGoal, monthsToWeeks, weeksUntil, weekWeight, suggestAdjustment,
+  adaptiveTdee, calculateClient, ex, fmt, defaultConfig, planGoal, monthsToWeeks, weeksUntil, weekWeight, suggestAdjustment,
   type ClientInput, type EngineConfig, type ClientResult, type GoalPlan, type AdaptiveResult, type AdjustmentSuggestion,
 } from '../lib/engine';
 import type { CheckInRecord, ClientProfile, ClientRecord, PhaseRecord } from './types';
@@ -75,8 +75,12 @@ export function computeAll(
   const input = toEngineInput(client.profile, cur);
   const base = calculateClient(input, today, cfg);
   const activePhase = phases.filter(p => !p.endDate).sort((a, b) => b.startDate.localeCompare(a.startDate))[0];
-  const adaptive = adaptiveTdee(checkIns, base.tdeeDetail.main.value, { phaseStart: activePhase?.startDate }, cfg);
-  const result = adaptive.available ? calculateClient(input, today, cfg, adaptive.tdee) : base;
+  const manual = client.profile.tdeeManualKcal;
+  const prior = manual
+    ? ex('Gesamtumsatz (TDEE)', manual, 'kcal', `Manuell festgelegt${client.profile.tdeeManualNote ? ` (${client.profile.tdeeManualNote})` : ''}. Ersetzt den Formelwert von ${fmt(base.tdeeDetail.main.value)} kcal als Startwert; die Check-ins passen ihn weiter an.`)
+    : undefined;
+  const adaptive = adaptiveTdee(checkIns, prior?.value ?? base.tdeeDetail.main.value, { phaseStart: activePhase?.startDate, priorLabel: prior ? 'manueller Wert' : undefined }, cfg);
+  const result = adaptive.available ? calculateClient(input, today, cfg, adaptive.tdee) : prior ? calculateClient(input, today, cfg, prior) : base;
   let suggestion: AdjustmentSuggestion | null = null;
   if (activePhase) {
     suggestion = suggestAdjustment({
@@ -92,11 +96,13 @@ export function computeAll(
   let goal: GoalPlan | undefined;
   const g = client.goal;
   if (g) {
-    const weeks = g.mode === 'datum' && g.eventDate ? weeksUntil(today.toISOString().slice(0, 10), g.eventDate) : monthsToWeeks(g.months ?? 6);
-    if (weeks > 0) {
+    const weeks = g.mode === 'asap' ? undefined
+      : g.mode === 'datum' && g.eventDate ? weeksUntil(today.toISOString().slice(0, 10), g.eventDate) : monthsToWeeks(g.months ?? 6);
+    if (weeks == null || weeks > 0) {
       goal = planGoal({
         sex: input.sex, age: result.age, heightCm: input.heightCm, weightKg: input.weightKg, bodyFatPct: input.bodyFatPct,
         trainingYears: input.trainingYears,
+        noHardCut: !!(client.profile.eatingDisorderHistory || client.profile.pregnantOrBreastfeeding),
       }, { type: g.type, amountKg: g.amountKg, targetBfPct: g.targetBfPct, weeks }, cfg);
     }
   }
