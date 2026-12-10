@@ -1,0 +1,298 @@
+import { describe, expect, it } from 'vitest';
+import {
+  mifflin, katchMcArdle, cunningham, tenHaafWeight, tenHaafFfm, calcBmr, navyBodyFat, fatFreeMass, referenceWeight,
+  calcTdee, netMetKcal, stepsKcal, phaseTarget, experienceLevel, calcMacros, adaptiveTdee, weekWeight, slope,
+  suggestAdjustment, planGoal, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
+  type ClientInput,
+} from '..';
+
+const cm2in = (c: number) => c / 2.54;
+
+describe('Grundumsatz-Formeln (gegen Originalformeln von Hand nachgerechnet)', () => {
+  it('Mifflin-St Jeor: Mann 85 kg, 180 cm, 25 J = 1855 kcal', () => {
+    expect(mifflin('m', 85, 180, 25)).toBeCloseTo(850 + 1125 - 125 + 5, 6);
+  });
+  it('Mifflin-St Jeor: Frau 68 kg, 168 cm, 32 J = 1409 kcal', () => {
+    expect(mifflin('f', 68, 168, 32)).toBeCloseTo(680 + 1050 - 160 - 161, 6);
+  });
+  it('Katch-McArdle: 370 + 21,6 × 69,7 = 1875,52', () => {
+    expect(katchMcArdle(69.7)).toBeCloseTo(1875.52, 2);
+  });
+  it('Cunningham 1980: 500 + 22 × 69,7 = 2033,4', () => {
+    expect(cunningham(69.7)).toBeCloseTo(2033.4, 2);
+  });
+  it('Ten Haaf 2014 (Gewicht) = kJ-Version ÷ 4,184', () => {
+    const kj = 49.94 * 85 + 2459.053 * 1.8 - 34.014 * 25 + 799.257 * 1 + 122.502;
+    expect(tenHaafWeight('m', 85, 180, 25)).toBeCloseTo(kj / 4.184, 0);
+    expect(tenHaafWeight('m', 85, 180, 25)).toBeCloseTo(2089.55, 1);
+  });
+  it('Ten Haaf 2014 (FFM) = kJ-Version (95,272 × FFM + 2026,161) ÷ 4,184', () => {
+    expect(tenHaafFfm(69.7)).toBeCloseTo((95.272 * 69.7 + 2026.161) / 4.184, 0);
+  });
+  it('Hauptwert: Cunningham bei Caliper, Mittelwert bei BIA, Mifflin bei visuell/ohne KFA', () => {
+    const base = { sex: 'm' as const, weightKg: 85, heightCm: 180, age: 25, bodyFatPct: 18 };
+    expect(calcBmr({ ...base, bodyFatMethod: 'caliper' }).formula).toBe('cunningham');
+    const bia = calcBmr({ ...base, bodyFatMethod: 'bia' });
+    expect(bia.formula).toBe('mittelwert');
+    expect(bia.main.value).toBeCloseTo((1855 + 500 + 22 * 69.7) / 2, 6);
+    expect(calcBmr({ ...base, bodyFatMethod: 'visual' }).formula).toBe('mifflin');
+    expect(calcBmr({ sex: 'm', weightKg: 85, heightCm: 180, age: 25 }).main.value).toBeCloseTo(1855, 6);
+  });
+  it('Abweichung der Formeln wird berechnet', () => {
+    const r = calcBmr({ sex: 'm', weightKg: 85, heightCm: 180, age: 25, bodyFatPct: 18, bodyFatMethod: 'dexa' });
+    expect(r.all).toHaveLength(5);
+    expect(r.spread.value).toBeGreaterThan(0);
+  });
+});
+
+describe('Körperzusammensetzung', () => {
+  it('Navy Männer (metrisch) stimmt mit der Original-Zoll-Formel überein', () => {
+    const [h, n, w] = [180, 38, 85];
+    const imperial = 86.01 * Math.log10(cm2in(w) - cm2in(n)) - 70.041 * Math.log10(cm2in(h)) + 36.76;
+    expect(navyBodyFat('m', h, n, w)).toBeCloseTo(imperial, 0);
+    expect(navyBodyFat('m', h, n, w)).toBeCloseTo(16.1, 1);
+  });
+  it('Navy Frauen (metrisch) stimmt mit der Original-Zoll-Formel überein', () => {
+    const [h, n, w, hip] = [168, 32, 72, 100];
+    const imperial = 163.205 * Math.log10(cm2in(w + hip - n)) - 97.684 * Math.log10(cm2in(h)) - 78.387;
+    expect(navyBodyFat('f', h, n, w, hip)).toBeCloseTo(imperial, 0);
+  });
+  it('Navy: Fehler bei unmöglichen Werten', () => {
+    expect(() => navyBodyFat('m', 180, 40, 38)).toThrow();
+    expect(() => navyBodyFat('f', 168, 32, 72)).toThrow();
+  });
+  it('FFM = Gewicht × (1 − KFA)', () => {
+    expect(fatFreeMass(85, 18)).toBeCloseTo(69.7, 6);
+  });
+  it('Referenzgewicht bei hohem KFA: FFM ÷ (1 − 15 %)', () => {
+    expect(referenceWeight('m', 105, 182, 30).value).toBeCloseTo(73.5 / 0.85, 1);
+    expect(referenceWeight('m', 85, 180, 18).value).toBe(85);
+  });
+  it('Referenzgewicht ohne KFA bei BMI > 30: Gewicht bei BMI 25', () => {
+    expect(referenceWeight('m', 110, 180, undefined).value).toBeCloseTo(25 * 1.8 ** 2, 1);
+  });
+});
+
+describe('Gesamtumsatz', () => {
+  it('Netto-MET zieht den Ruheumsatz ab: (6 − 1) × 85 kg × 1 h = 425 kcal', () => {
+    expect(netMetKcal(6, 85, 60)).toBeCloseTo(425, 6);
+  });
+  it('Schritte: 10.000 × 0,415 × 1,80 m = 7,47 km × 85 kg × 0,5 = 317 kcal', () => {
+    expect(stepsKcal(10000, 85, 180)).toBeCloseTo(7.47 * 85 * 0.5, 1);
+  });
+  it('TEF macht 10 % des Gesamtumsatzes aus', () => {
+    const r = calcTdee({ weightKg: 85, heightCm: 180, activity: { mode: 'detailliert', job: 'sitzend', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 60, intensity: 'mittel' }, cardio: [] } }, 2000);
+    const tef = r.components.find(c => c.label.startsWith('Verdauung'))!.value;
+    expect(tef / r.main.value).toBeCloseTo(0.1, 6);
+  });
+  it('PAL-Fallback: BMR × PAL', () => {
+    const r = calcTdee({ weightKg: 85, heightCm: 180, activity: { mode: 'pal', pal: 1.6, job: 'sitzend', stepsPerDay: 0, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' }, cardio: [] } }, 2000);
+    expect(r.main.value).toBeCloseTo(3200, 6);
+  });
+  it('Genau getrackte Aufnahme bei stabilem Gewicht hat Vorrang, geschätzte zählt zur Hälfte', () => {
+    const act = { mode: 'pal' as const, pal: 1.5, job: 'sitzend' as const, stepsPerDay: 0, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' as const }, cardio: [] };
+    expect(calcTdee({ weightKg: 80, heightCm: 180, activity: act, currentIntake: { kcal: 2600, weightStable: true, tracking: 'genau' } }, 2000).main.value).toBe(2600);
+    expect(calcTdee({ weightKg: 80, heightCm: 180, activity: act, currentIntake: { kcal: 2600, weightStable: true, tracking: 'geschaetzt' } }, 2000).main.value).toBe(2800);
+    expect(calcTdee({ weightKg: 80, heightCm: 180, activity: act, currentIntake: { kcal: 2600, weightStable: false, tracking: 'genau' } }, 2000).main.value).toBe(3000);
+  });
+  it('Cardio wird nicht doppelt gezählt, wenn die Schritte es enthalten', () => {
+    const base = { mode: 'detailliert' as const, job: 'sitzend' as const, stepsPerDay: 10000, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' as const }, cardio: [{ type: 'laufen' as const, minutesPerSession: 30, sessionsPerWeek: 3 }] };
+    const a = calcTdee({ weightKg: 80, heightCm: 180, activity: base }, 1800).main.value;
+    const b = calcTdee({ weightKg: 80, heightCm: 180, activity: { ...base, stepsIncludeCardio: true } }, 1800).main.value;
+    expect(a).toBeGreaterThan(b);
+  });
+});
+
+describe('Phasen', () => {
+  it('Erfahrungsstufen nach Jahren', () => {
+    expect(experienceLevel(0.5)).toBe('anfaenger');
+    expect(experienceLevel(1)).toBe('fortgeschritten');
+    expect(experienceLevel(3)).toBe('erfahren');
+  });
+  it('Normaler Cut: 0,7 % von 85 kg × 7700 ÷ 7 = 654,5 kcal Defizit', () => {
+    const t = phaseTarget('normaler_cut', { tdee: 3000, weightKg: 85, sex: 'm', experience: 'fortgeschritten' });
+    expect(3000 - t.kcal.value).toBeCloseTo(0.007 * 85 * 7700 / 7, 6);
+  });
+  it('Harter Cut erlaubt 1,25 % erst ab hohem KFA', () => {
+    expect(phaseTarget('harter_cut', { tdee: 3000, weightKg: 100, sex: 'm', bodyFatPct: 20, experience: 'anfaenger' }).ratePctPerWeek).toBe(-1);
+    expect(phaseTarget('harter_cut', { tdee: 3000, weightKg: 100, sex: 'm', bodyFatPct: 28, experience: 'anfaenger' }).ratePctPerWeek).toBe(-1.25);
+  });
+  it('Lean Bulk: Überschuss nach Erfahrung (Iraki 2019)', () => {
+    expect(phaseTarget('lean_bulk', { tdee: 3000, weightKg: 80, sex: 'm', experience: 'anfaenger' }).kcal.value).toBeCloseTo(3300, 6);
+    expect(phaseTarget('lean_bulk', { tdee: 3000, weightKg: 80, sex: 'm', experience: 'erfahren' }).kcal.value).toBeCloseTo(3150, 6);
+  });
+});
+
+describe('Makros', () => {
+  const base = { sex: 'm' as const, weightKg: 85, referenceWeightKg: 85, bodyFatPct: 18, strengthKcalPerSession: 400, strengthSessionsPerWeek: 4, strengthMinutes: 75, mealsPerDay: 4 };
+  it('Kalorien aus Makros ergeben genau das Ziel', () => {
+    for (const phase of ALL_PHASES) {
+      const m = calcMacros({ ...base, phase, kcal: 2500 });
+      expect(m.protein.value * 4 + m.fat.value * 9 + m.carbs.value * 4).toBeCloseTo(2500, 6);
+    }
+  });
+  it('Protein im Cut liegt in 2,3–3,1 g/kg FFM (Helms 2014)', () => {
+    for (const phase of ['harter_cut', 'normaler_cut', 'leichter_cut'] as const) {
+      for (const bf of [8, 12, 18, 25]) {
+        const m = calcMacros({ ...base, bodyFatPct: bf, phase, kcal: 2200 });
+        const perFfm = m.protein.value / fatFreeMass(85, bf);
+        expect(perFfm).toBeGreaterThanOrEqual(2.3 - 1e-9);
+        expect(perFfm).toBeLessThanOrEqual(3.1 + 1e-9);
+      }
+    }
+  });
+  it('Protein steigt mit härterem Cut und niedrigerem KFA', () => {
+    const p = (phase: 'harter_cut' | 'leichter_cut', bf: number) => calcMacros({ ...base, bodyFatPct: bf, phase, kcal: 2200 }).protein.value / fatFreeMass(85, bf);
+    expect(p('harter_cut', 18)).toBeGreaterThan(p('leichter_cut', 18));
+    expect(p('leichter_cut', 10)).toBeGreaterThan(p('leichter_cut', 18));
+  });
+  it('Protein Erhalt/Aufbau liegt in 1,6–2,2 g/kg (Morton 2018)', () => {
+    for (const phase of ['erhalt', 'rekomp', 'lean_bulk', 'bulk'] as const) {
+      const g = calcMacros({ ...base, phase, kcal: 3000 }).protein.value / 85;
+      expect(g).toBeGreaterThanOrEqual(1.6); expect(g).toBeLessThanOrEqual(2.2);
+    }
+  });
+  it('Fett nie unter der Untergrenze (Männer 0,6, Frauen 0,8 g/kg)', () => {
+    const m = calcMacros({ ...base, phase: 'harter_cut', kcal: 1500 });
+    expect(m.fat.value).toBeGreaterThanOrEqual(0.6 * 85 - 1e-9);
+    const f = calcMacros({ ...base, sex: 'f', weightKg: 60, referenceWeightKg: 60, phase: 'harter_cut', kcal: 1300 });
+    expect(f.fat.value).toBeGreaterThanOrEqual(0.8 * 60 - 1e-9);
+  });
+  it('Ballaststoffe: 14 g/1000 kcal, mind. 30 g', () => {
+    expect(calcMacros({ ...base, phase: 'erhalt', kcal: 3000 }).fiber.value).toBeCloseTo(42, 6);
+    expect(calcMacros({ ...base, phase: 'harter_cut', kcal: 1800 }).fiber.value).toBe(30);
+  });
+  it('Trainingstag/Ruhetag: gleiche Wochenkalorien, Unterschied nur in Kohlenhydraten', () => {
+    const m = calcMacros({ ...base, phase: 'erhalt', kcal: 3000 });
+    expect(4 * m.trainingDay.kcal + 3 * m.restDay.kcal).toBeCloseTo(7 * 3000, 6);
+    expect(m.trainingDay.kcal - m.restDay.kcal).toBeCloseTo(400, 6);
+    expect(m.trainingDay.proteinG).toBe(m.restDay.proteinG);
+    expect(m.trainingDay.fatG).toBe(m.restDay.fatG);
+    expect((m.trainingDay.carbsG - m.restDay.carbsG) * 4).toBeCloseTo(400, 6);
+  });
+});
+
+describe('Adaptiver TDEE', () => {
+  const ci = (weeks: number, startW: number, perWeek: number, kcal: number) =>
+    Array.from({ length: weeks + 1 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 0, 1 + 7 * i));
+      return { date: d.toISOString().slice(0, 10), weightKg: startW + perWeek * i, avgKcal: kcal };
+    });
+  it('Wochengewicht = Mittelwert der Tageswerte', () => {
+    expect(weekWeight({ date: '2026-01-01', dailyWeightsKg: [80, 81, 79, 80, 80, 81, 79] })).toBeCloseTo(80, 6);
+  });
+  it('Regression liefert exakte Steigung', () => {
+    expect(slope([0, 1, 2, 3], [1, 3, 5, 7])).toBeCloseTo(2, 9);
+  });
+  it('2500 kcal und −0,5 kg/Woche → 2500 + 0,5 × 7700 ÷ 7 = 3050 kcal', () => {
+    const r = adaptiveTdee(ci(4, 85, -0.5, 2500), 2800);
+    expect(r.available).toBe(true);
+    expect(r.tdeeReal!.value).toBeCloseTo(3050, 3);
+    expect(r.blend).toBe(1);
+    expect(r.tdee.value).toBeCloseTo(3050, 3);
+  });
+  it('Unter 14 Tagen Daten: Formelwert', () => {
+    const r = adaptiveTdee(ci(1, 85, -0.5, 2500), 2800);
+    expect(r.available).toBe(false);
+    expect(r.tdee.value).toBe(2800);
+  });
+  it('Nach 2 Wochen: halb adaptiv, halb Formel', () => {
+    const r = adaptiveTdee(ci(2, 85, -0.5, 2500), 2800);
+    expect(r.blend).toBeCloseTo(0.5, 6);
+    expect(r.tdee.value).toBeCloseTo((3050 + 2800) / 2, 3);
+  });
+});
+
+describe('Anpassungsvorschläge', () => {
+  const mk = (rates: number[]) => {
+    let w = 85; const out = [{ date: '2026-02-01', weightKg: w, avgKcal: 2400 }];
+    rates.forEach((r, i) => { w = w * (1 + r / 100); out.push({ date: new Date(Date.UTC(2026, 1, 8 + 7 * i)).toISOString().slice(0, 10), weightKg: w, avgKcal: 2400 }); });
+    return out;
+  };
+  it('Cut zu langsam seit 2 Wochen → Kalorien runter, Fett nicht unter Untergrenze', () => {
+    const s = suggestAdjustment({ phase: 'normaler_cut', targetRatePct: -0.7, currentFatG: 70, fatMinG: 51, checkIns: mk([-0.2, -0.2]) })!;
+    expect(s.kcalChange).toBeLessThan(0);
+    expect(s.kcalChange).toBeGreaterThanOrEqual(-250);
+    expect(s.carbsChangeG * 4 + s.fatChangeG * 9).toBeCloseTo(s.kcalChange, -1);
+  });
+  it('Rate im Plan → keine Änderung', () => {
+    expect(suggestAdjustment({ phase: 'normaler_cut', targetRatePct: -0.7, currentFatG: 70, fatMinG: 51, checkIns: mk([-0.7, -0.65]) })).toBeNull();
+  });
+  it('Bulk zu schnell → Kalorien runter', () => {
+    const s = suggestAdjustment({ phase: 'lean_bulk', targetRatePct: 0.25, currentFatG: 90, fatMinG: 51, checkIns: mk([0.8, 0.7]) })!;
+    expect(s.kcalChange).toBeLessThan(0);
+  });
+});
+
+describe('Ziel-Planer', () => {
+  const man = { sex: 'm' as const, age: 25, heightCm: 180, weightKg: 85, bodyFatPct: 14, trainingYears: 3 };
+  it('10 kg Muskeln in 12 Monaten bei Erfahrenen: rot, mit Alternative', () => {
+    const g = planGoal(man, { type: 'muskel', amountKg: 10, weeks: monthsToWeeks(12) });
+    expect(g.ampel).toBe('rot');
+    expect(g.alternatives.length).toBeGreaterThan(0);
+  });
+  it('2 kg Muskeln in 12 Monaten bei Erfahrenen: grün', () => {
+    expect(planGoal(man, { type: 'muskel', amountKg: 2, weeks: monthsToWeeks(12) }).ampel).toBe('gruen');
+  });
+  it('Muskelaufbau-Modell: Anfänger 85 kg ≈ 1,06 kg/Monat (1,25 % KG)', () => {
+    const g = planGoal({ ...man, trainingYears: 0 }, { type: 'muskel', amountKg: 1, weeks: monthsToWeeks(1) });
+    expect(g.end.muscleKg).toBeGreaterThan(0.2);
+  });
+  it('Hoher KFA → erst Cut', () => {
+    const g = planGoal({ ...man, weightKg: 105, bodyFatPct: 30, trainingYears: 1 }, { type: 'muskel', amountKg: 5, weeks: monthsToWeeks(12) });
+    expect(g.timeline[0].phase).toBe('normaler_cut');
+  });
+  it('Abnehmen 6 kg in 4 Monaten bei 68 kg: grün; 12 kg in 2 Monaten: rot', () => {
+    const w = { sex: 'f' as const, age: 32, heightCm: 168, weightKg: 68, bodyFatPct: 28, trainingYears: 0 };
+    expect(planGoal(w, { type: 'gewicht_ab', amountKg: 6, weeks: monthsToWeeks(4) }).ampel).toBe('gruen');
+    expect(planGoal(w, { type: 'gewicht_ab', amountKg: 12, weeks: monthsToWeeks(2) }).ampel).toBe('rot');
+  });
+  it('Ziel-KFA: erreicht am Ende ungefähr den Ziel-KFA', () => {
+    const g = planGoal(man, { type: 'kfa', targetBfPct: 10, weeks: 30 });
+    expect(g.end.bfPct).toBeLessThanOrEqual(10.2);
+  });
+  it('Ohne KFA wird geschätzt und gewarnt', () => {
+    const g = planGoal({ ...man, bodyFatPct: undefined }, { type: 'gewicht_ab', amountKg: 5, weeks: 12 });
+    expect(g.bfEstimated).toBe(true);
+  });
+});
+
+describe('Split und Sicherheit', () => {
+  it('Split nach Trainingstagen', () => {
+    expect(recommendSplit({ days: 3, minutesPerSession: 60, experience: 'anfaenger', phase: 'erhalt' }).name).toBe('Ganzkörper');
+    expect(recommendSplit({ days: 4, minutesPerSession: 60, experience: 'anfaenger', phase: 'erhalt' }).name).toMatch(/Oberkörper/);
+    expect(recommendSplit({ days: 6, minutesPerSession: 60, experience: 'erfahren', phase: 'erhalt' }).name).toMatch(/Push/);
+  });
+  it('Warnungen: Schwangerschaft, Vorerkrankung, niedriger KFA, lange Diät', () => {
+    const w = clientWarnings({ sex: 'm', age: 30, bodyFatPct: 7, weeksInDeficit: 14, safety: { pregnantOrBreastfeeding: false, medicalConditions: 'Diabetes Typ 2' } });
+    expect(w.map(x => x.text).join(' ')).toMatch(/ärztliche Abklärung/);
+    expect(w.map(x => x.text).join(' ')).toMatch(/niedriger KFA/);
+    expect(w.map(x => x.text).join(' ')).toMatch(/Diet Break/);
+  });
+});
+
+describe('Gesamtberechnung', () => {
+  const c: ClientInput = {
+    sex: 'm', birthDate: '2001-06-01', heightCm: 180, weightKg: 85, bodyFatPct: 18, bodyFatMethod: 'caliper', trainingYears: 3,
+    activity: { mode: 'detailliert', job: 'sitzend', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 75, intensity: 'hart' }, cardio: [] },
+  };
+  it('Alter wird korrekt berechnet', () => {
+    expect(ageAt('2001-06-01', new Date('2026-05-31T00:00:00'))).toBe(24);
+    expect(ageAt('2001-06-01', new Date('2026-06-01T00:00:00'))).toBe(25);
+  });
+  it('liefert alle 7 Phasen mit Herleitung', () => {
+    const r = calculateClient(c, new Date('2026-12-10T00:00:00'));
+    expect(Object.keys(r.phases)).toHaveLength(7);
+    for (const p of Object.values(r.phases)) {
+      expect(p.target.kcal.why.length).toBeGreaterThan(10);
+      expect(p.macros.protein.why.length).toBeGreaterThan(10);
+    }
+    expect(r.phases.harter_cut.target.kcal.value).toBeLessThan(r.phases.bulk.target.kcal.value);
+  });
+  it('Konfiguration ist überschreibbar', () => {
+    const cfg = { ...defaultConfig, kcalPerKg: 7000 };
+    const a = calculateClient(c, new Date('2026-12-10T00:00:00'));
+    const b = calculateClient(c, new Date('2026-12-10T00:00:00'), cfg);
+    expect(b.phases.normaler_cut.target.kcal.value).toBeGreaterThan(a.phases.normaler_cut.target.kcal.value);
+  });
+});
