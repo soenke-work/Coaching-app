@@ -1,6 +1,5 @@
 export type Sex = 'm' | 'f';
 export type BfMethod = 'dexa' | 'bia' | 'caliper' | 'navy' | 'visual';
-export type JobActivity = 'sitzend' | 'teils_stehend' | 'koerperlich' | 'schwer';
 export type Experience = 'anfaenger' | 'fortgeschritten' | 'erfahren';
 export type Intensity = 'leicht' | 'mittel' | 'hart';
 export type CardioType =
@@ -25,7 +24,6 @@ export interface CardioEntry {
 
 export interface ActivityInput {
   mode: 'detailliert' | 'pal';
-  job: JobActivity;
   stepsPerDay: number;
   strength: { sessionsPerWeek: number; minutesPerSession: number; intensity: Intensity };
   cardio: CardioEntry[];

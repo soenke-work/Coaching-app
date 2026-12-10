@@ -3,7 +3,7 @@
  * Alle Werte sind Startwerte und später in den Einstellungen änderbar.
  * Quellen siehe Kommentare und Methodik-Seite.
  */
-import type { CardioType, Experience, Intensity, JobActivity, PhaseId, BfMethod } from './types';
+import type { CardioType, Experience, Intensity, PhaseId, BfMethod } from './types';
 
 export interface PhaseConfig {
   id: PhaseId;
@@ -46,13 +46,8 @@ export const defaultConfig = {
   /** Methoden mit mittlerer Zuverlässigkeit: Mittelwert aus Cunningham und Mifflin */
   bfMethodsBlendForBmr: ['bia'] as BfMethod[],
 
-  /** NEAT durch Beruf/Alltag ohne Schritte, als Anteil am BMR (Schätzwerte) */
-  jobNeatFactor: {
-    sitzend: 0.1,
-    teils_stehend: 0.2,
-    koerperlich: 0.35,
-    schwer: 0.55,
-  } as Record<JobActivity, number>,
+  /** Alltagsbewegung ohne Schritte (Stehen, Haushalt, Zappeln), als Anteil am BMR. Pauschal für alle. */
+  dailyLifeNeatFactor: 0.15,
 
   /** Netto-Energiekosten Gehen: kcal pro kg Körpergewicht pro km (über Ruheumsatz) */
   walkingNetKcalPerKgKm: 0.5,

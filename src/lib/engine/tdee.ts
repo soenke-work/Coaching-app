@@ -43,9 +43,9 @@ export function calcTdee(
     formulaTdee = bmr * pal;
     formulaWhy = `Grundumsatz ${fmt(bmr)} × PAL ${fmt(pal, 2)} = ${fmt(formulaTdee)} kcal (pauschaler Faktor, ungenauer als die Aufschlüsselung).`;
   } else {
-    const jobKcal = bmr * cfg.jobNeatFactor[a.job];
-    components.push(ex('Alltag/Beruf (ohne Schritte)', jobKcal, 'kcal',
-      `${Math.round(cfg.jobNeatFactor[a.job] * 100)} % vom Grundumsatz für „${a.job.replace('_', ' ')}“ (Stehen, Bewegen, Tragen; Schritte separat).`));
+    const jobKcal = bmr * cfg.dailyLifeNeatFactor;
+    components.push(ex('Alltagsbewegung (ohne Schritte)', jobKcal, 'kcal',
+      `Pauschal ${Math.round(cfg.dailyLifeNeatFactor * 100)} % vom Grundumsatz für Stehen, Haushalt usw. Schritte werden separat gezählt.`));
     const sk = stepsKcal(a.stepsPerDay, w, input.heightCm, cfg);
     const km = (a.stepsPerDay * (input.heightCm / 100) * cfg.stepLengthFactor) / 1000;
     components.push(ex('Schritte', sk, 'kcal',

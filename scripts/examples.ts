@@ -23,16 +23,16 @@ function show(name: string, c: ClientInput, goal?: Parameters<typeof planGoal>[1
 }
 show('Mann 25 J, 85 kg, 180 cm, 18 % (Caliper), 3 J Training', {
   sex: 'm', birthDate: '2001-06-01', heightCm: 180, weightKg: 85, bodyFatPct: 18, bodyFatMethod: 'caliper', trainingYears: 3,
-  activity: { mode: 'detailliert', job: 'sitzend', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 75, intensity: 'hart' }, cardio: [] },
+  activity: { mode: 'detailliert', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 75, intensity: 'hart' }, cardio: [] },
   trainingDaysPossible: 4, mealsPerDay: 4,
 }, { type: 'muskel', amountKg: 10, weeks: monthsToWeeks(12) });
 show('Frau 32 J, 68 kg, 168 cm, 28 % (BIA), Anfängerin, -6 kg in 4 Monaten', {
   sex: 'f', birthDate: '1994-03-15', heightCm: 168, weightKg: 68, bodyFatPct: 28, bodyFatMethod: 'bia', trainingYears: 0.5,
-  activity: { mode: 'detailliert', job: 'teils_stehend', stepsPerDay: 7000, strength: { sessionsPerWeek: 3, minutesPerSession: 60, intensity: 'mittel' }, cardio: [{ type: 'radfahren', minutesPerSession: 30, sessionsPerWeek: 1 }] },
+  activity: { mode: 'detailliert', stepsPerDay: 7000, strength: { sessionsPerWeek: 3, minutesPerSession: 60, intensity: 'mittel' }, cardio: [{ type: 'radfahren', minutesPerSession: 30, sessionsPerWeek: 1 }] },
   trainingDaysPossible: 3, mealsPerDay: 3,
 }, { type: 'gewicht_ab', amountKg: 6, weeks: monthsToWeeks(4) });
 show('Mann 40 J, 105 kg, 182 cm, 30 % (Navy), 1 J Training, 10 kg Muskeln in 12 Monaten', {
   sex: 'm', birthDate: '1986-09-01', heightCm: 182, weightKg: 105, bodyFatPct: 30, bodyFatMethod: 'navy', trainingYears: 1,
-  activity: { mode: 'detailliert', job: 'sitzend', stepsPerDay: 5000, strength: { sessionsPerWeek: 3, minutesPerSession: 60, intensity: 'mittel' }, cardio: [] },
+  activity: { mode: 'detailliert', stepsPerDay: 5000, strength: { sessionsPerWeek: 3, minutesPerSession: 60, intensity: 'mittel' }, cardio: [] },
   trainingDaysPossible: 3, mealsPerDay: 3,
 }, { type: 'muskel', amountKg: 10, weeks: monthsToWeeks(12) });

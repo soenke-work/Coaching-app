@@ -81,22 +81,22 @@ describe('Gesamtumsatz', () => {
     expect(stepsKcal(10000, 85, 180)).toBeCloseTo(7.47 * 85 * 0.5, 1);
   });
   it('TEF macht 10 % des Gesamtumsatzes aus', () => {
-    const r = calcTdee({ weightKg: 85, heightCm: 180, activity: { mode: 'detailliert', job: 'sitzend', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 60, intensity: 'mittel' }, cardio: [] } }, 2000);
+    const r = calcTdee({ weightKg: 85, heightCm: 180, activity: { mode: 'detailliert', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 60, intensity: 'mittel' }, cardio: [] } }, 2000);
     const tef = r.components.find(c => c.label.startsWith('Verdauung'))!.value;
     expect(tef / r.main.value).toBeCloseTo(0.1, 6);
   });
   it('PAL-Fallback: BMR × PAL', () => {
-    const r = calcTdee({ weightKg: 85, heightCm: 180, activity: { mode: 'pal', pal: 1.6, job: 'sitzend', stepsPerDay: 0, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' }, cardio: [] } }, 2000);
+    const r = calcTdee({ weightKg: 85, heightCm: 180, activity: { mode: 'pal', pal: 1.6, stepsPerDay: 0, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' }, cardio: [] } }, 2000);
     expect(r.main.value).toBeCloseTo(3200, 6);
   });
   it('Genau getrackte Aufnahme bei stabilem Gewicht hat Vorrang, geschätzte zählt zur Hälfte', () => {
-    const act = { mode: 'pal' as const, pal: 1.5, job: 'sitzend' as const, stepsPerDay: 0, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' as const }, cardio: [] };
+    const act = { mode: 'pal' as const, pal: 1.5, stepsPerDay: 0, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' as const }, cardio: [] };
     expect(calcTdee({ weightKg: 80, heightCm: 180, activity: act, currentIntake: { kcal: 2600, weightStable: true, tracking: 'genau' } }, 2000).main.value).toBe(2600);
     expect(calcTdee({ weightKg: 80, heightCm: 180, activity: act, currentIntake: { kcal: 2600, weightStable: true, tracking: 'geschaetzt' } }, 2000).main.value).toBe(2800);
     expect(calcTdee({ weightKg: 80, heightCm: 180, activity: act, currentIntake: { kcal: 2600, weightStable: false, tracking: 'genau' } }, 2000).main.value).toBe(3000);
   });
   it('Cardio wird nicht doppelt gezählt, wenn die Schritte es enthalten', () => {
-    const base = { mode: 'detailliert' as const, job: 'sitzend' as const, stepsPerDay: 10000, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' as const }, cardio: [{ type: 'laufen' as const, minutesPerSession: 30, sessionsPerWeek: 3 }] };
+    const base = { mode: 'detailliert' as const, stepsPerDay: 10000, strength: { sessionsPerWeek: 0, minutesPerSession: 0, intensity: 'mittel' as const }, cardio: [{ type: 'laufen' as const, minutesPerSession: 30, sessionsPerWeek: 3 }] };
     const a = calcTdee({ weightKg: 80, heightCm: 180, activity: base }, 1800).main.value;
     const b = calcTdee({ weightKg: 80, heightCm: 180, activity: { ...base, stepsIncludeCardio: true } }, 1800).main.value;
     expect(a).toBeGreaterThan(b);
@@ -274,7 +274,7 @@ describe('Split und Sicherheit', () => {
 describe('Gesamtberechnung', () => {
   const c: ClientInput = {
     sex: 'm', birthDate: '2001-06-01', heightCm: 180, weightKg: 85, bodyFatPct: 18, bodyFatMethod: 'caliper', trainingYears: 3,
-    activity: { mode: 'detailliert', job: 'sitzend', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 75, intensity: 'hart' }, cardio: [] },
+    activity: { mode: 'detailliert', stepsPerDay: 8000, strength: { sessionsPerWeek: 4, minutesPerSession: 75, intensity: 'hart' }, cardio: [] },
   };
   it('Alter wird korrekt berechnet', () => {
     expect(ageAt('2001-06-01', new Date('2026-05-31T00:00:00'))).toBe(24);
