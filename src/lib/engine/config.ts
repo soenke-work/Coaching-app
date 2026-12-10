@@ -177,7 +177,7 @@ export const defaultConfig = {
   /** Ziel-KFA am Ende eines vorgeschalteten Cuts */
   cutFirstTargetBf: { m: 15, f: 24 },
   /** Im Aufbau: Mini-Cut auslösen, wenn KFA diesen Wert erreicht */
-  bulkCeilingBf: { m: 18, f: 28 },
+  bulkCeilingBf: { m: 18, f: 27 }, // Frauen ≈ Männer + 9 %-Punkte (essenzielles Fett ca. 3 vs. 12 %)
   miniCutWeeks: 4,
   /** Diet Break: nach X Wochen Defizit Y Wochen Erhalt */
   dietBreak: { afterWeeks: 10, lengthWeeks: 1 },
