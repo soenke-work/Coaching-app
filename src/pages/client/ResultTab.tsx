@@ -87,7 +87,7 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
       <Warnings items={r.warnings} />
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Körper">
+        <Card info="Aktuelle Werte: Gewicht als 7-Tage-Schnitt aus dem letzten Check-in, sonst aus dem Profil. Über das i bei jedem Wert siehst du, wie er berechnet ist." title="Körper">
           <Row label="Gewicht" value={n1(cur.weightKg)} unit="kg" why={`Quelle: ${cur.source}. Bei Tageswerten der 7-Tage-Schnitt.`} />
           <Row label="KFA" value={cur.bodyFatPct != null ? n1(cur.bodyFatPct) : '–'} unit="%" why={r.bfAccuracy ? `Messmethode ${r.bfAccuracy.label}: Genauigkeit ${r.bfAccuracy.grade} (ca. ±${r.bfAccuracy.errorPct} %-Punkte).` : 'Kein KFA erfasst.'} />
           {r.ffm && <Row label="Fettfreie Masse" value={n1(r.ffm.value)} unit="kg" why={r.ffm.why} />}
@@ -96,13 +96,13 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           <Row label="Alter" value={r.age} unit="J" />
         </Card>
 
-        <Card title="Grundumsatz" action={<Button small variant="ghost" onClick={() => setShowBmr(!showBmr)}>{showBmr ? 'weniger' : 'alle Formeln'}</Button>}>
+        <Card info="Was der Körper in völliger Ruhe verbraucht. Mit bekanntem KFA über die fettfreie Masse (Katch-McArdle), sonst Mifflin-St Jeor. Beide liegen bei den meisten Menschen etwa ±10 % neben dem gemessenen Wert [Studie]." title="Grundumsatz" action={<Button small variant="ghost" onClick={() => setShowBmr(!showBmr)}>{showBmr ? 'weniger' : 'alle Formeln'}</Button>}>
           <Row label="Hauptwert" value={n0(r.bmr.main.value)} unit="kcal" why={r.bmr.main.why} strong />
           {showBmr && r.bmr.all.map(b => <Row key={b.label} label={b.label} value={n0(b.value)} unit="kcal" why={b.why} />)}
           <Row label="Spanne der Formeln" value={`± ${n0(r.bmr.spread.value / 2)}`} unit="kcal" why={r.bmr.spread.why} />
         </Card>
 
-        <Card title="Gesamtumsatz (TDEE)" action={<Button small variant="ghost" onClick={() => setEditTdee(!editTdee)}>{editTdee ? 'Schließen' : '✏️ Anpassen'}</Button>}>
+        <Card info="Grundumsatz plus Alltag, Schritte, Training, Cardio und Verdauung. Ab 2 Wochen Check-ins mischt die App den echten Verbrauch aus Gewichtsverlauf und kcal dazu, ab 4 Wochen zählt nur noch dieser." title="Gesamtumsatz (TDEE)" action={<Button small variant="ghost" onClick={() => setEditTdee(!editTdee)}>{editTdee ? 'Schließen' : '✏️ Anpassen'}</Button>}>
           <Row label="Verwendet" value={kcal(r.tdee.value)} unit="kcal" why={r.tdee.why} strong />
           {r.tdeeDetail.components.slice(1).map(c => <Row key={c.label} label={'+ ' + c.label} value={n0(c.value)} unit="kcal" why={c.why} />)}
           {(adaptive.available || p.tdeeManualKcal) && <Row label="Formel ohne Check-ins" value={kcal(r.tdeeDetail.main.value)} unit="kcal" why={r.tdeeDetail.main.why} />}

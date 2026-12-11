@@ -73,7 +73,7 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
         )}
         <p className="text-sm text-slate-600">{INFO[mode]}</p>
         {mode === 'quartal' && (qs.length
-          ? <Field label="Quartal">
+          ? <Field label="Quartal" info="Ein Quartal = 12 Wochen ab dem ersten Check-in. Vorgewählt ist das letzte abgeschlossene Quartal.">
               <Select value={qn} onChange={setQn} options={qs.map(x => ({ value: String(x.n), label: `Quartal ${x.n}: ${fmtDate(x.from)} bis ${fmtDate(x.to)}${x.complete ? '' : ' (läuft noch)'}${client.reportSentFor && client.reportSentFor >= x.to ? ' ✓ gesendet' : ''}` }))} />
             </Field>
           : <p className="text-sm text-slate-500">Noch kein Check-in, daher noch kein Quartal.</p>)}
@@ -88,7 +88,7 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
             {preview.thin && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-amber-900">Diesmal steht wenig drin. Dein Kommentar ist hier besonders wichtig.</p>}
           </div>
         )}
-                <Field label="Dein Kommentar (steht unten im Bericht)"><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starkes Quartal: Taille −6 cm, obwohl die Waage im November stand. Nächster Fokus: …" /></Field>
+                <Field label="Dein Kommentar (steht unten im Bericht)" info="Persönliche Worte von dir. Stehen ganz unten unter „Von mir für dich“, mit deinem Namen."><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starkes Quartal: Taille −6 cm, obwohl die Waage im November stand. Nächster Fokus: …" /></Field>
         <PdfShareButton key={JSON.stringify([mode, qn, withTraining, note])} disabled={!checkIns.length || (mode === 'quartal' && !q)} label="📄 PDF erstellen" make={make} onShared={onShared} />
       </div>
     </Card>

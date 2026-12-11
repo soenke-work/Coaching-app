@@ -44,7 +44,7 @@ function SyncCard() {
   };
 
   return (
-    <Card title="Synchronisierung (iPhone ↔ Mac)">
+    <Card info="Damit iPhone und Mac dieselben Daten haben. Die Daten werden auf dem Gerät verschlüsselt und erst dann in dein privates GitHub-Repository geladen. GitHub sieht nur verschlüsselte Daten, Token und Passwort bleiben auf dem Gerät." title="Synchronisierung (iPhone ↔ Mac)">
       {configured ? (
         <div className="space-y-3 text-sm">
           <p>Verbunden mit <b>{local!.repo}</b>. Daten werden verschlüsselt und automatisch abgeglichen.</p>
@@ -59,11 +59,11 @@ function SyncCard() {
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-slate-600">Einmal pro Gerät einrichten. Auf beiden Geräten <b>dasselbe Repository und dasselbe Passwort</b> verwenden.</p>
-          <Field label="Privates Daten-Repository"><TextInput value={repo} onChange={setRepo} /></Field>
-          <Field label="GitHub-Zugangsschlüssel (Token)" hint="Fine-grained Token, nur für das Daten-Repository, Recht „Contents: Read and write“. Anleitung in der README.">
+          <Field label="Privates Daten-Repository" info="Das private GitHub-Repository für die verschlüsselten Daten. Ohne dein Passwort ist dort nichts lesbar."><TextInput value={repo} onChange={setRepo} /></Field>
+          <Field label="GitHub-Zugangsschlüssel (Token)" info="Erlaubt der App, in dein privates Daten-Repository zu schreiben. Bleibt nur auf diesem Gerät gespeichert." hint="Fine-grained Token, nur für das Daten-Repository, Recht „Contents: Read and write“. Anleitung in der README.">
             <TextInput type="password" value={token} onChange={setToken} placeholder="github_pat_…" />
           </Field>
-          <Field label="Verschlüsselungs-Passwort" hint="Gut merken! Ohne dieses Passwort sind die Daten nicht wiederherstellbar."><TextInput type="password" value={pw} onChange={setPw} /></Field>
+          <Field label="Verschlüsselungs-Passwort" info="Verschlüsselt alle Daten vor dem Hochladen. Auf allen Geräten dasselbe. Geht es verloren, sind die Sync-Daten nicht wiederherstellbar." hint="Gut merken! Ohne dieses Passwort sind die Daten nicht wiederherstellbar."><TextInput type="password" value={pw} onChange={setPw} /></Field>
           <Field label="Passwort wiederholen" hint="Nur beim allerersten Gerät nötig."><TextInput type="password" value={pw2} onChange={setPw2} /></Field>
           {msg && <p className="rounded-xl bg-slate-100 p-2 text-sm">{msg}</p>}
           <Button onClick={connect} disabled={busy}>{busy ? 'Verbinde…' : 'Verbinden'}</Button>
@@ -94,7 +94,7 @@ function BackupCard() {
     } catch (e) { setMsg((e as Error).message); }
   };
   return (
-    <Card title="Backup-Datei (zusätzlich)">
+    <Card info="Zusätzliche Sicherung als Datei. Sie enthält Gesundheitsdaten, also sicher ablegen (z. B. verschlüsselter Ordner) und nicht per Mail verschicken." title="Backup-Datei (zusätzlich)">
       <p className="mb-3 text-sm text-slate-600">Mit aktiver Synchronisierung nicht nötig, aber als zusätzliche Sicherheit möglich. Die Datei ist verschlüsselt.</p>
       <div className="flex flex-wrap gap-2">
         <Button small variant="secondary" onClick={backup}>Backup herunterladen</Button>
@@ -110,7 +110,7 @@ function BackupCard() {
 function RetentionCard() {
   const s = useSettings();
   return (
-    <Card title="Löschfrist nach Coaching-Ende">
+    <Card info="Wie lange Daten nach dem Ende eines Coachings bleiben. Danach erinnert die App ans Löschen. DSGVO: Daten nicht länger als nötig aufbewahren." title="Löschfrist nach Coaching-Ende">
       <div className="space-y-2 text-sm">
         <Select value={String(s?.retention ?? 'verjaehrung')} onChange={v => saveSettings({ retention: (/^\d+$/.test(v) ? Number(v) : v) as never })}
           options={RETENTION_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
@@ -136,10 +136,10 @@ function CoachCard() {
     img.src = URL.createObjectURL(f);
   };
   return (
-    <Card title="Coach (für PDF)">
+    <Card info="Name und Logo stehen auf allen PDFs: Fragebogen, Wochen-Bögen, Fahrplan und Berichte." title="Coach (für PDF)">
       <div className="space-y-3">
-        <Field label="Name / Firma"><div className="flex gap-2"><TextInput value={name} onChange={setName} /><Button variant="secondary" onClick={() => saveSettings({ coachName: name })} disabled={name === (s?.coachName ?? '')}>Speichern</Button></div></Field>
-        <Field label="Logo" group>
+        <Field label="Name / Firma" info="Steht auf allen PDFs."><div className="flex gap-2"><TextInput value={name} onChange={setName} /><Button variant="secondary" onClick={() => saveSettings({ coachName: name })} disabled={name === (s?.coachName ?? '')}>Speichern</Button></div></Field>
+        <Field label="Logo" info="Erscheint oben rechts auf allen PDFs." group>
           <div className="flex items-center gap-3">
             {s?.logoDataUrl && <img src={s.logoDataUrl} className="h-12 max-w-32 object-contain" alt="Logo" />}
             <label className="inline-flex cursor-pointer items-center rounded-xl px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50">
@@ -203,7 +203,7 @@ function ConfigCard() {
   };
   const changed = Object.keys(ov).length > 0;
   return (
-    <Card title="Berechnungs-Werte" action={changed && <Button small variant="ghost" onClick={() => window.confirm('Alle Werte auf Standard zurücksetzen?') && saveSettings({ configOverrides: {} })}>Auf Standard</Button>}>
+    <Card info="Die Stellschrauben der Berechnungen. Die Standardwerte stammen aus Studien oder Praxis-Erfahrung und sind auf der Methodik-Seite erklärt. Nur ändern, wenn du einen Grund hast. Gilt für alle Klienten." title="Berechnungs-Werte" action={changed && <Button small variant="ghost" onClick={() => window.confirm('Alle Werte auf Standard zurücksetzen?') && saveSettings({ configOverrides: {} })}>Auf Standard</Button>}>
       <p className="mb-3 text-sm text-slate-600">Änderungen wirken sofort auf alle Klienten. Standardwert jeweils grau darunter.</p>
       <div className="mb-4 overflow-x-auto">
         <table className="w-full text-sm">

@@ -38,7 +38,7 @@ export default function ProfileTab(props: TabProps) {
   const exp = async () => download(`${client.name.replace(/\W+/g, '_')}_export_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportClient(client.id), null, 2));
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Stammdaten" action={<Link to={`/klient/${client.id}/bearbeiten`}><Button small variant="secondary">Bearbeiten</Button></Link>}>
+      <Card info="Die Angaben aus Fragebogen bzw. Formular. Ändern über „Bearbeiten“. Gewicht und KFA kommen nach dem Start aus den Check-ins." title="Stammdaten" action={<Link to={`/klient/${client.id}/bearbeiten`}><Button small variant="secondary">Bearbeiten</Button></Link>}>
         <Row label="Geschlecht" value={p.sex === 'm' ? 'männlich' : 'weiblich'} />
         <Row label="Geburtsdatum" value={fmtDate(p.birthDate)} />
         <Row label="Größe / Startgewicht" value={`${p.heightCm} cm / ${p.weightKg} kg`} />
@@ -54,7 +54,7 @@ export default function ProfileTab(props: TabProps) {
         <Row label="Mahlzeiten" value={p.mealsPerDay ?? '–'} />
       </Card>
       <div className="space-y-4">
-        <Card title="Gesundheit & Datenschutz">
+        <Card info="Gesundheitsdaten sind besonders geschützt (Art. 9 DSGVO). Hier stehen Einwilligung, Export der Daten für den Klienten und das Löschen." title="Gesundheit & Datenschutz">
           {p.sex === 'f' && <Row label="Schwanger/stillend" value={yn(p.pregnantOrBreastfeeding)} />}
           <Row label="Essstörung (Vorgeschichte)" value={yn(p.eatingDisorderHistory)} />
           <Row label="Vorerkrankungen" value={p.medicalConditions || '–'} />
@@ -66,7 +66,7 @@ export default function ProfileTab(props: TabProps) {
           </p>}
           {ending && (
             <div className="mt-2 flex flex-wrap items-end gap-2">
-              <div className="w-44"><Field label="Coaching beendet am"><TextInput type="date" value={endDate} onChange={setEndDate} /></Field></div>
+              <div className="w-44"><Field label="Coaching beendet am" info="Ab diesem Datum läuft die Löschfrist (Einstellungen). Danach erinnert die App ans Löschen."><TextInput type="date" value={endDate} onChange={setEndDate} /></Field></div>
               <Button small onClick={async () => { await saveClient({ ...client, endedAt: endDate }); setEnding(false); if (props.checkIns.length) setFinalReport(true); }}>Speichern</Button>
             </div>
           )}
@@ -82,7 +82,7 @@ export default function ProfileTab(props: TabProps) {
           </div>
         </Card>
         {finalReport && <ReportCard {...props} mode="abschluss" onClose={() => setFinalReport(false)} />}
-        <Card title="Notizen">
+        <Card info="Nur für dich. Notizen erscheinen in keinem PDF." title="Notizen">
           <TextArea rows={5} value={notes} onChange={setNotes} />
           <Button small className="mt-2" onClick={() => saveClient({ ...client, notes })} disabled={notes === (client.notes ?? '')}>Speichern</Button>
         </Card>

@@ -73,13 +73,13 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
       {dirs.size > 0 && <>
         <Step n={2} title="Wie viel? (optional)">
           {dirs.has('muskel') && (
-            <Field label="Muskeln" group>
+            <Field label="Muskeln" info="Leer = so viel wie realistisch möglich. Wie viel in der Zeit drin ist, rechnet die App aus Trainingserfahrung und Geschlecht [Modell]." group>
               <Segmented value={g.muscleMode ?? 'offen'} onChange={v => up({ muscleMode: v })} options={[{ value: 'offen', label: 'So viel wie möglich' }, { value: 'kg', label: 'Bestimmte Menge' }]} />
               {g.muscleMode === 'kg' && <div className="mt-2 max-w-48"><NumInput value={g.muscleKg} onChange={v => up({ muscleKg: v })} unit="kg" /></div>}
             </Field>
           )}
           {dirs.has('abnehmen') && (
-            <Field label="Abnehmen" group>
+            <Field label="Abnehmen" info="In kg oder als Ziel-Körperfett, leer = offen. Wer mehr Körperfett hat, kann schneller abnehmen, ohne viel Muskulatur zu verlieren [Studie]." group>
               <Segmented value={g.lossMode ?? 'offen'} onChange={v => up({ lossMode: v })} options={[
                 { value: 'offen', label: `Offen (athletisch, ca. ${athletic} % KFA)` }, { value: 'kg', label: 'Kilo' }, { value: 'kfa', label: 'Bis KFA' },
               ]} />
@@ -89,7 +89,7 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
             </Field>
           )}
           {dirs.has('zunehmen') && (
-            <Field label="Zunehmen" group>
+            <Field label="Zunehmen" info="Gewicht zulegen, z. B. bei Untergewicht. Für Muskelaufbau lieber „Muskeln“ wählen." group>
               <Segmented value={g.gainMode ?? 'offen'} onChange={v => up({ gainMode: v })} options={[{ value: 'offen', label: 'Offen' }, { value: 'kg', label: 'Bestimmte Menge' }]} />
               {g.gainMode === 'kg' && <div className="mt-2 max-w-48"><NumInput value={g.gainKg} onChange={v => up({ gainKg: v })} unit="kg" /></div>}
             </Field>

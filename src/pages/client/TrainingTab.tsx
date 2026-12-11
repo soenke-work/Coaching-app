@@ -103,7 +103,7 @@ function WorkoutForm({ clientId, workouts, onDone }: { clientId: string; workout
   };
   const placeholder = (ex: string, i: number) => overview.find(x => x.day === day)?.exercises.find(e => e.exercise === ex)?.targets[i];
   return (
-    <Card title="Training eintragen">
+    <Card info="Für Klienten ohne Hevy: Sätze von Hand eintragen. Mit Hevy einfach den CSV-Export einlesen. Übungen, die 2 Wochen nicht mehr gemacht werden, fallen aus dem Plan und kommen zurück, sobald sie wieder gemacht werden." title="Training eintragen">
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Datum"><TextInput type="date" value={date} onChange={setDate} /></Field>

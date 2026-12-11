@@ -42,7 +42,7 @@ function CheckInForm({ initial, onDone, cycle, notice, workouts }: { initial: Ch
     onDone();
   };
   return (
-    <Card title={notice ? 'Check-in aus PDF prüfen' : initial.updatedAt ? 'Check-in bearbeiten' : 'Neuer Check-in'}>
+    <Card info="Die Wochenwerte des Klienten. Am wichtigsten sind die Tagesgewichte (daraus der 7-Tage-Schnitt) und die Ø kcal: Daraus rechnet die App den echten Verbrauch. Alles andere ist optional, hilft aber bei Wochenzielen und Berichten." title={notice ? 'Check-in aus PDF prüfen' : initial.updatedAt ? 'Check-in bearbeiten' : 'Neuer Check-in'}>
       <div className="space-y-4">
         {notice && (
           <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">
@@ -69,17 +69,17 @@ function CheckInForm({ initial, onDone, cycle, notice, workouts }: { initial: Ch
           ) : <NumInput value={c.weightKg} onChange={v => set('weightKg', v)} unit="kg" />}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Ø Kalorien letzte Woche" hint="Wichtig für den adaptiven Verbrauch"><NumInput step="int" value={c.avgKcal} onChange={v => set('avgKcal', v)} unit="kcal" /></Field>
-          <Field label="Ø Schritte"><NumInput step="int" value={c.avgSteps} onChange={v => set('avgSteps', v)} /></Field>
-          <Field label="Ø Protein pro Tag" hint="Optional, für die Wochenziele"><NumInput step="int" value={c.avgProteinG} onChange={v => set('avgProteinG', v)} unit="g" /></Field>
-          <Field label="Krafttraining diese Woche" hint="Anzahl Einheiten"><NumInput step="int" value={c.trainingSessions} onChange={v => set('trainingSessions', v)} unit="×" /></Field>
-          <Field label="KFA (optional)"><NumInput value={c.bodyFatPct} onChange={v => set('bodyFatPct', v)} unit="%" /></Field>
-          {c.bodyFatPct != null && <Field label="Messmethode"><Select value={c.bodyFatMethod} onChange={v => set('bodyFatMethod', v)} options={bfMethodOptions} /></Field>}
+          <Field label="Ø Kalorien letzte Woche" info="Durchschnitt der 7 Tage. Zusammen mit dem Gewichtsverlauf rechnet die App daraus den echten Verbrauch." hint="Wichtig für den adaptiven Verbrauch"><NumInput step="int" value={c.avgKcal} onChange={v => set('avgKcal', v)} unit="kcal" /></Field>
+          <Field label="Ø Schritte" info="Wochenschnitt. Wird mit dem Schritt-Ziel verglichen und ersetzt im Verbrauch den Wert aus dem Fragebogen."><NumInput step="int" value={c.avgSteps} onChange={v => set('avgSteps', v)} /></Field>
+          <Field label="Ø Protein pro Tag" info="Wird mit dem Protein-Ziel verglichen: erfüllt ab 90 %, knapp ab 80 %." hint="Optional, für die Wochenziele"><NumInput step="int" value={c.avgProteinG} onChange={v => set('avgProteinG', v)} unit="g" /></Field>
+          <Field label="Krafttraining diese Woche" info="Anzahl Einheiten, verglichen mit dem Plan. Eine weniger zählt als knapp." hint="Anzahl Einheiten"><NumInput step="int" value={c.trainingSessions} onChange={v => set('trainingSessions', v)} unit="×" /></Field>
+          <Field label="KFA (optional)" info="Nur mit derselben Methode wie zu Beginn vergleichbar. Für Berichte zählt Fettmasse nur bei gleicher Methode."><NumInput value={c.bodyFatPct} onChange={v => set('bodyFatPct', v)} unit="%" /></Field>
+          {c.bodyFatPct != null && <Field label="Messmethode" info="Am besten immer dieselbe wie zu Beginn. Andere Methoden weichen um mehrere %-Punkte voneinander ab [Studie]."><Select value={c.bodyFatMethod} onChange={v => set('bodyFatMethod', v)} options={bfMethodOptions} /></Field>}
         </div>
         <details className="rounded-xl bg-slate-50 p-3" open={[initial.waistCm, initial.hipCm, initial.neckCm, initial.chestCm, initial.armCm, initial.thighCm].some(x => x != null) || undefined}>
           <summary className="cursor-pointer font-medium">Umfänge</summary>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Field label="Taille/Bauch"><NumInput value={c.waistCm} onChange={v => set('waistCm', v)} unit="cm" /></Field>
+            <Field label="Taille/Bauch" info="Auf Höhe des Bauchnabels, morgens, entspannt. Sinkt der Bauch bei gleichem Gewicht, geht Fett runter, auch wenn die Waage stagniert."><NumInput value={c.waistCm} onChange={v => set('waistCm', v)} unit="cm" /></Field>
             <Field label="Hüfte"><NumInput value={c.hipCm} onChange={v => set('hipCm', v)} unit="cm" /></Field>
             <Field label="Hals"><NumInput value={c.neckCm} onChange={v => set('neckCm', v)} unit="cm" /></Field>
             <Field label="Brust"><NumInput value={c.chestCm} onChange={v => set('chestCm', v)} unit="cm" /></Field>
@@ -87,14 +87,14 @@ function CheckInForm({ initial, onDone, cycle, notice, workouts }: { initial: Ch
             <Field label="Oberschenkel"><NumInput value={c.thighCm} onChange={v => set('thighCm', v)} unit="cm" /></Field>
           </div>
         </details>
-        <Field label="Trainingsleistung"><Segmented value={c.performance} onChange={v => set('performance', v)} options={[{ value: 'besser', label: '↑ besser' }, { value: 'gleich', label: '→ gleich' }, { value: 'schlechter', label: '↓ schlechter' }]} /></Field>
+        <Field label="Trainingsleistung" info="Gewichte und Wiederholungen besser, gleich oder schlechter als zuletzt. Wird es in der Diät über Wochen schlechter, ist das ein Warnsignal."><Segmented value={c.performance} onChange={v => set('performance', v)} options={[{ value: 'besser', label: '↑ besser' }, { value: 'gleich', label: '→ gleich' }, { value: 'schlechter', label: '↓ schlechter' }]} /></Field>
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Schlaf Ø"><NumInput value={c.sleepHours} onChange={v => set('sleepHours', v)} unit="Std." /></Field>
-          <Field label="Hunger (1–5)"><Segmented value={c.hunger} onChange={v => set('hunger', v)} options={[1, 2, 3, 4, 5].map(x => ({ value: x, label: String(x) }))} /></Field>
-          <Field label="Energie (1–5)"><Segmented value={c.energy} onChange={v => set('energy', v)} options={[1, 2, 3, 4, 5].map(x => ({ value: x, label: String(x) }))} /></Field>
+          <Field label="Schlaf Ø" info="Stunden pro Nacht. Wenig Schlaf erhöht Hunger und erschwert Fortschritt [Studie]. Unter 6 Stunden 2 Wochen in Folge zeigt die App ein Warnsignal."><NumInput value={c.sleepHours} onChange={v => set('sleepHours', v)} unit="Std." /></Field>
+          <Field label="Hunger (1–5)" info="1 = kaum Hunger, 5 = ständig Hunger. Hoher Hunger und wenig Energie über Wochen: Diätpause erwägen [Praxis]."><Segmented value={c.hunger} onChange={v => set('hunger', v)} options={[1, 2, 3, 4, 5].map(x => ({ value: x, label: String(x) }))} /></Field>
+          <Field label="Energie (1–5)" info="1 = sehr müde, 5 = topfit. Sinkt die Energie in der Diät über Wochen, ist das Defizit evtl. zu groß."><Segmented value={c.energy} onChange={v => set('energy', v)} options={[1, 2, 3, 4, 5].map(x => ({ value: x, label: String(x) }))} /></Field>
         </div>
-        {cycle && <Field label="Periode in dieser Woche?"><Segmented value={c.period} onChange={v => set('period', v)} options={[{ value: false, label: 'Nein' }, { value: true, label: 'Ja' }]} /></Field>}
-        {cycle && <Field label="Zyklusphase"><Select value={c.cyclePhase} onChange={v => set('cyclePhase', v)} options={[
+        {cycle && <Field label="Periode in dieser Woche?" info="Um die Periode herum schwankt das Gewicht oft durch Wasser. So wird ein Anstieg nicht falsch gedeutet."><Segmented value={c.period} onChange={v => set('period', v)} options={[{ value: false, label: 'Nein' }, { value: true, label: 'Ja' }]} /></Field>}
+        {cycle && <Field label="Zyklusphase" info="In der zweiten Zyklushälfte (Lutealphase) lagert der Körper oft Wasser ein [Studie]. So wird ein Anstieg auf der Waage nicht falsch gedeutet."><Select value={c.cyclePhase} onChange={v => set('cyclePhase', v)} options={[
           { value: 'menstruation', label: 'Menstruation' }, { value: 'follikel', label: 'Follikelphase' }, { value: 'eisprung', label: 'Eisprung' }, { value: 'luteal', label: 'Lutealphase (2. Hälfte)' },
         ]} /></Field>}
         <Field label="Notiz"><TextArea value={c.note} onChange={v => set('note', v)} rows={notice && c.note ? 4 : 2} /></Field>
@@ -146,7 +146,7 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
     onClose();
   };
   return (
-    <Card title="Wochen-Bogen senden" action={<button className="px-1 text-slate-500" onClick={onClose} aria-label="Schließen">✕</button>}>
+    <Card info="Eine PDF mit den Zielen bis zum nächsten Check-in und Feldern zum täglichen Ausfüllen. Der Klient füllt sie am Handy oder PC aus und schickt sie zurück. Du liest sie mit „Check-in aus PDF“ ein und musst nichts abtippen." title="Wochen-Bogen senden" action={<button className="px-1 text-slate-500" onClick={onClose} aria-label="Schließen">✕</button>}>
       <div className="space-y-3">
         <p className="text-sm text-slate-600">Eine PDF: oben die Ziele bis zum nächsten Check-in, darunter pro Tag Gewicht, Kalorien, Protein, Schritte und Training zum Eintragen oder Abhaken. Ausgefüllt zurück, dann hier über „Check-in aus PDF“ einlesen.</p>
         {p ? (
@@ -162,8 +162,8 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
           {days.length > 0 && <Toggle checked={withTraining} onChange={setWithTraining} label={`Trainingsziele mitschicken (${days.map(d => d.day).join(', ')})`} />}
         </div>
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
-          <Field label="Nächster Check-in am"><TextInput type="date" value={date} onChange={setDate} /></Field>
-          <Field label="Notiz für den Klienten (optional)"><TextArea value={note} onChange={setNote} placeholder="z. B. Fokus diese Woche: Protein zum Frühstück" /></Field>
+          <Field label="Nächster Check-in am" info="Bis zu diesem Tag gelten die Ziele im Bogen. Das Datum steht oben in der PDF."><TextInput type="date" value={date} onChange={setDate} /></Field>
+          <Field label="Notiz für den Klienten (optional)" info="Steht in der PDF unter „Von mir für dich“."><TextArea value={note} onChange={setNote} placeholder="z. B. Fokus diese Woche: Protein zum Frühstück" /></Field>
         </div>
         <PdfShareButton key={JSON.stringify([date, note, measure, withTraining])} disabled={!date} label="📄 PDF erstellen" make={make} onShared={onShared} />
       </div>
@@ -205,7 +205,7 @@ function StepMissCard({ miss, onSet }: { miss: NonNullable<ReturnType<typeof ste
       <p className="mt-2 text-sm text-slate-600">Möglichkeiten: ansprechen und dranbleiben · Schritt-Ziel senken · kcal anpassen (Phasen-Tab).</p>
       {edit ? (
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <Field label="Neues Schritt-Ziel"><NumInput step="int" value={val} onChange={setVal} unit="Schritte" /></Field>
+          <Field label="Neues Schritt-Ziel" info="Gilt ab sofort, ohne schrittweise Steigerung. Wieder automatisch: im Profil das Feld leeren."><NumInput step="int" value={val} onChange={setVal} unit="Schritte" /></Field>
           <Button small disabled={!val} onClick={() => val && onSet(val).then(() => setEdit(false))}>Speichern</Button>
           <Button small variant="secondary" onClick={() => setEdit(false)}>Abbrechen</Button>
         </div>
@@ -237,7 +237,7 @@ function RhythmBar({ client, schedule: s, editing, setEditing, onSend }: { clien
       {s.sheetMissing && <p className="mt-1">📤 Wochen-Bogen für {fmtDate(s.nextDue)} noch nicht gesendet. <button className="text-brand-700 underline" onClick={onSend}>Jetzt senden</button></p>}
       {editing && (
         <div className="mt-2 flex flex-wrap items-end gap-2">
-          <div className="w-44"><Field label="Nächster Check-in am"><TextInput type="date" value={next} onChange={setNext} /></Field></div>
+          <div className="w-44"><Field label="Nächster Check-in am" info="Bis zu diesem Tag gelten die Ziele im Bogen. Das Datum steht oben in der PDF."><TextInput type="date" value={next} onChange={setNext} /></Field></div>
           <Button small disabled={!next} onClick={async () => { await saveClient({ ...client, checkInAnchor: addDays(next, -7) }); setEditing(false); }}>Übernehmen</Button>
           <p className="w-full text-xs text-slate-500">Danach geht es alle 7 Tage weiter. Ein Check-in bis 3 Tage vor oder nach dem Termin zählt für diesen Termin.</p>
         </div>
@@ -476,7 +476,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
         </Card>
         <div className="grid gap-4 lg:grid-cols-2">
           {hasAny('kcal') && (
-            <Card title="Kalorien & Schritte">
+            <Card info="Ø pro Woche aus den Check-ins. Je gleichmäßiger kcal und Schritte, desto aussagekräftiger ist der Gewichtsverlauf und desto genauer der berechnete Verbrauch." title="Kalorien & Schritte">
               <div className="h-56">
                 <ResponsiveContainer>
                   <ComposedChart data={data} margin={{ left: -10, right: -10 }}>
@@ -494,7 +494,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
             </Card>
           )}
           {(hasAny('waist') || hasAny('hip') || hasAny('arm') || hasAny('chest') || hasAny('thigh')) && (
-            <Card title="Umfänge (cm)">
+            <Card info="Zeigt Fortschritt, wenn die Waage stagniert: Sinkt die Taille bei gleichem Gewicht, geht meist Fett runter und Muskeln kommen dazu [Praxis]. Gemessen wird alle 4 Wochen." title="Umfänge (cm)">
               <div className="h-56">
                 <ResponsiveContainer>
                   <ComposedChart data={data} margin={{ left: -15, right: 5 }}>
@@ -514,7 +514,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
             </Card>
           )}
           {hasAny('bf') && (
-            <Card title="KFA (%)">
+            <Card info="Körperfett im Verlauf. Nur Werte mit derselben Methode sind vergleichbar. Einzelmessungen schwanken (Wasser, Tageszeit), aussagekräftig ist der Trend über Wochen." title="KFA (%)">
               <div className="h-56">
                 <ResponsiveContainer>
                   <ComposedChart data={data} margin={{ left: -15, right: 5 }}>
@@ -530,7 +530,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
           )}
         </div>
 
-        <Card title="Alle Check-ins">
+        <Card info="Alle eingetragenen Wochen. Spalte „Ziele“: ✓ erfüllt, ≈ knapp, ✗ verfehlt, je ein Zeichen pro Wochenziel (Gewicht, kcal, Protein, Schritte, Training)." title="Alle Check-ins">
           <div className="overflow-x-auto">
             <table className="tabular w-full text-sm">
               <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Datum</th><th>Gewicht</th><th>Δ</th><th>Ziele</th><th>kcal</th><th>Schritte</th><th>KFA</th><th>H/E</th><th>Leistung</th><th></th></tr></thead>

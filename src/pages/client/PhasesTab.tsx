@@ -15,7 +15,7 @@ export default function PhasesTab({ phases, full, cfg, client }: TabProps) {
   return (
     <div className="space-y-4">
       {a ? (
-        <Card title={`Aktive Phase: ${phaseConfig(a.phase, cfg).label}`} action={<Button small variant="secondary" onClick={end}>Phase beenden</Button>}>
+        <Card info="Die laufende Phase mit ihren aktuellen Zielen. Jede Anpassung (kcal oder Schritt-Ziel) steht mit Datum und Grund in der Liste." title={`Aktive Phase: ${phaseConfig(a.phase, cfg).label}`} action={<Button small variant="secondary" onClick={end}>Phase beenden</Button>}>
           <div className="grid gap-4 md:grid-cols-2">
             <div>
               <Row label="Seit" value={`${fmtDate(a.startDate)} (${n0(daysBetween(a.startDate, todayIso()) / 7)} Wochen)`} />
@@ -47,7 +47,7 @@ export default function PhasesTab({ phases, full, cfg, client }: TabProps) {
       ) : <Empty>Keine aktive Phase. Unter „Ergebnis“ eine Phase-Karte öffnen und starten.</Empty>}
 
       {history.filter(p => p.endDate).length > 0 && (
-        <Card title="Phasen-Historie">
+        <Card info="Alle abgeschlossenen Phasen mit Zeitraum sowie Start- und Endwerten. Daraus entstehen auch Phasen-Teil und Kurven in den Berichten." title="Phasen-Historie">
           <div className="overflow-x-auto">
             <table className="tabular w-full text-sm">
               <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Phase</th><th>Zeitraum</th><th>Wochen</th><th>Gewicht</th><th>KFA</th><th>kcal</th><th></th></tr></thead>

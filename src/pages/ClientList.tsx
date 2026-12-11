@@ -94,7 +94,7 @@ export default function ClientList() {
       </div>
       <IntakeButtons />
       {rows && rows.length > 0 && (
-        <Card title="Was steht an?">
+        <Card info="Alles, was bei deinen Klienten fällig ist: Check-ins, Wochen-Bögen, Berichte, Anpassungen. Ein Punkt verschwindet, sobald er erledigt ist." title="Was steht an?">
           {all.length === 0 ? <p className="text-sm text-slate-500">Alles erledigt. 🎉</p> : (
             <ul className="divide-y divide-slate-100">
               {all.map((t, i) => (

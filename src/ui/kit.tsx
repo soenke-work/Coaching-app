@@ -9,12 +9,12 @@ export const n1 = (v: number | undefined) => (v == null || isNaN(v) ? '–' : v.
 /** kcal auf 10 gerundet */
 export const kcal = (v: number | undefined) => (v == null || isNaN(v) ? '–' : (Math.round(v / 10) * 10).toLocaleString('de-DE'));
 
-export function Card({ children, className, title, action }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode }) {
+export function Card({ children, className, title, action, info }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; info?: string }) {
   return (
     <section className={cx('rounded-2xl bg-card shadow-sm ring-1 ring-slate-200', className)}>
       {(title || action) && (
-        <div className="flex items-center justify-between gap-2 px-4 pt-4">
-          {title && <h2 className="text-base font-semibold text-slate-800">{title}</h2>}
+        <div className="flex items-start justify-between gap-2 px-4 pt-4">
+          {title && <h2 className="text-base font-semibold text-slate-800">{title}{info && <Why text={info} />}</h2>}
           {action}
         </div>
       )}
@@ -41,17 +41,38 @@ export function Button({ children, onClick, variant = 'primary', type = 'button'
   );
 }
 
-export function Field({ label, hint, children, className, group }: { label: string; hint?: ReactNode; children: ReactNode; className?: string; group?: boolean }) {
+export function Field({ label, hint, children, className, group, info }: { label: string; hint?: ReactNode; children: ReactNode; className?: string; group?: boolean; info?: string }) {
+  const [open, setOpen] = useState(false);
   // Gruppen (z. B. Segmented-Buttons) nicht in <label> packen, sonst wählt ein Tipp auf die Überschrift die erste Option
   const isGroup = group || (children as { type?: unknown })?.type === Segmented;
   const Tag = isGroup ? 'div' : 'label';
-  return (
-    <Tag className={cx('block', className)} role={isGroup ? 'group' : undefined} aria-label={isGroup ? label : undefined}>
-      <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
+  const body = (
+    <Tag className={cx('block', !info && className)} role={isGroup ? 'group' : undefined} aria-label={isGroup ? label : undefined}>
+      <span className={cx('mb-1 block text-sm font-medium text-slate-700', info && 'pr-7')}>{label}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </Tag>
   );
+  if (!info) return body;
+  // Info-Knopf steht im DOM hinter dem Feld (sonst gehörte das <label> zum Knopf statt zum Eingabefeld)
+  return (
+    <div className={cx('relative', className)}>
+      {body}
+      <InfoButton open={open} onClick={() => setOpen(!open)} className="absolute right-0 top-0" />
+      {open && <InfoText>{info}</InfoText>}
+    </div>
+  );
+}
+function InfoButton({ open, onClick, className }: { open: boolean; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" onClick={e => { e.stopPropagation(); e.preventDefault(); onClick(); }} aria-expanded={open}
+      className={cx('inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full align-middle font-serif text-[12px] font-bold italic leading-none ring-1 transition',
+        open ? 'bg-brand-700 text-on-brand ring-brand-700' : 'bg-brand-50 text-brand-700 ring-brand-100 hover:bg-brand-100', className)}
+      aria-label={open ? 'Info schließen' : 'Info anzeigen'}>i</button>
+  );
+}
+function InfoText({ children }: { children: ReactNode }) {
+  return <span className="mt-1.5 block min-w-48 whitespace-normal rounded-lg bg-brand-50 p-2 text-xs font-normal leading-relaxed text-slate-700 ring-1 ring-brand-100">{children}</span>;
 }
 
 export const inputCls = 'w-full rounded-xl border-0 bg-slate-50 px-3 py-2.5 ring-1 ring-slate-300 focus:bg-card focus:ring-2 focus:ring-brand-600 outline-none';
@@ -118,15 +139,14 @@ export function Toggle({ checked, onChange, label }: { checked?: boolean; onChan
 }
 
 /** Aufklappbare Herleitung („warum dieser Wert") */
+/** ⓘ-Knopf: tippen klappt eine kurze Erklärung auf, nochmal tippen klappt sie zu */
 export function Why({ text, children }: { text?: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   if (!text && !children) return null;
   return (
     <span className="inline">
-      <button type="button" onClick={e => { e.stopPropagation(); setOpen(!open); }}
-        className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 align-middle text-[11px] font-bold text-slate-500 hover:bg-brand-100 hover:text-brand-700"
-        aria-label="Herleitung anzeigen">?</button>
-      {open && <span className="whitespace-normal mt-1 block min-w-48 rounded-lg bg-brand-50 p-2 text-xs leading-relaxed font-normal text-slate-700">{text}{children}</span>}
+      <InfoButton open={open} onClick={() => setOpen(!open)} className="ml-1.5" />
+      {open && <InfoText>{text}{children}</InfoText>}
     </span>
   );
 }

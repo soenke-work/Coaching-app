@@ -243,7 +243,7 @@ function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: Clie
     <OptionCard key={s.name} s={s} top={top} rank={i + 2} client={client} full={full} cfg={cfg} running={false} />
   );
   return (
-    <Card title="Plan starten" action={plan.overridden && <Button small variant="ghost" onClick={() => client.goal && saveClient({ ...client, goal: { ...normalizeGoal(client.goal), strategy: undefined } })}>Zur Empfehlung</Button>}>
+    <Card info="Startet die erste Phase des Plans mit ihren kcal und Makros. Ab dann zählen Check-ins, Wochenziele und Anpassungs-Vorschläge. Danach den Start-Fahrplan an den Klienten schicken." title="Plan starten" action={plan.overridden && <Button small variant="ghost" onClick={() => client.goal && saveClient({ ...client, goal: { ...normalizeGoal(client.goal), strategy: undefined } })}>Zur Empfehlung</Button>}>
       <OptionCard s={top} rank={1} client={client} full={full} cfg={cfg} running={runningPlan} />
       {runningPlan && g?.startedAt && <p className="mt-2 text-xs text-slate-500">Plan läuft seit {fmtDate(g.startedAt)}. Die Check-ins steuern kcal nach; ist der nächste Schritt fällig, erscheint hier und im Ergebnis-Tab ein Hinweis.</p>}
       {alts.length > 0 && (
@@ -271,7 +271,7 @@ export default function GoalTab({ client, full, cfg }: TabProps) {
   if (!plan) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
-        <Card title="Ziel festlegen">{editor}</Card>
+        <Card info="Was der Klient erreichen will und bis wann. Daraus plant die App den Weg: welche Phasen in welcher Reihenfolge und in welchem Tempo." title="Ziel festlegen">{editor}</Card>
         {client.goal && <Empty>{full.goalExpired ? 'Der Zeitraum des Ziels ist abgelaufen: Ziel neu festlegen.' : 'Für diese Eingabe ist noch kein Plan möglich: Ziel oder Zeitraum ergänzen.'}</Empty>}
       </div>
     );
@@ -281,24 +281,24 @@ export default function GoalTab({ client, full, cfg }: TabProps) {
     <div className="space-y-5">
       <GoalHero plan={plan} goal={client.goal}
         action={<Button small variant={editing ? 'primary' : 'secondary'} onClick={() => setEditing(!editing)}>{editing ? 'Fertig' : '✏️ Ziel ändern'}</Button>} />
-      {editing && <Card title="Ziel festlegen">{editor}</Card>}
+      {editing && <Card info="Was der Klient erreichen will und bis wann. Daraus plant die App den Weg: welche Phasen in welcher Reihenfolge und in welchem Tempo." title="Ziel festlegen">{editor}</Card>}
       <PhaseDueBanner client={client} full={full} cfg={cfg} />
       <Warnings items={plan.warnings.map(text => ({ level: 'warnung' as const, text }))} />
       <PlanChooser plan={plan} client={client} full={full} cfg={cfg} />
 
-      <Card title="Fahrplan">
+      <Card info="Die geplanten Phasen nacheinander mit Dauer, Tempo und kcal. Der Plan wird mit jedem Check-in aus dem echten Stand neu gerechnet, die Abfolge kann sich also ändern." title="Fahrplan">
         <Timeline plan={plan} compact />
         <div className="mt-4"><Roadmap plan={plan} nutrition={full.goalNutrition} /></div>
         <p className="mt-3 text-xs text-slate-500">kcal und Makros sind Startwerte je Phase; die laufende Phase wird über die Check-ins nachgesteuert.</p>
       </Card>
 
-      <Card title="Prognose-Verlauf">
+      <Card info="Erwarteter Verlauf von Gewicht und Körperfett laut Modell. Eine Schätzung, keine Garantie [Modell]: Wasser, Zyklus und Umsetzung sorgen für Abweichungen." title="Prognose-Verlauf">
         <Projection plan={plan} />
         <p className="mt-2 text-xs text-slate-500">Hintergrundfarbe = Phase. Modellrechnung, keine Garantie: die echten Werte kommen über die Check-ins.</p>
       </Card>
 
       <div className="[&>*]:min-w-0">
-        <Card title="Warum dieser Weg">
+        <Card info="Die Begründung der App für Reihenfolge und Tempo der Phasen, mit Kennzeichnung, was aus Studien und was aus der Praxis kommt." title="Warum dieser Weg">
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">{plan.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
           {plan.alternatives.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-500">{plan.alternatives.map((a, i) => <li key={i}>{a}</li>)}</ul>}
         </Card>
