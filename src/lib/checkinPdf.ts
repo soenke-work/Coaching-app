@@ -5,6 +5,7 @@
  */
 import type { CheckInRecord } from '../data/types';
 import { buildFormPdf, num, parseDate, readPdf, scale5, type Section } from './pdfForm';
+import { readNumber, type NumberKind } from './parseInput';
 import { parseSetText, type SetResult } from './training';
 
 export const CHECKIN_VERSION = 1;
@@ -190,11 +191,15 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
   if (v.datum && !parseDate(v.datum)) warnings.push(`Datum „${v.datum}“ nicht lesbar: Datum des Bogens genommen.`);
   const draft: CheckInImport['draft'] = { date: date ?? '' };
 
-  const val = (k: string, label: string, min: number, max: number) => {
-    const x = num(v[k]);
-    if (v[k] && x == null) { warnings.push(`${label}: „${v[k]}“ nicht lesbar.`); return undefined; }
-    if (x != null && (x < min || x > max)) { warnings.push(`${label}: ${v[k]} wirkt unplausibel, weggelassen.`); return undefined; }
-    return x;
+  /** Zahl in üblichen Schreibweisen lesen (siehe parseInput); Umrechnungen als Hinweis, Unplausibles weglassen */
+  const val = (k: string, label: string, min: number, max: number, kind: NumberKind = 'zahl') => {
+    const raw = v[k];
+    const r = readNumber(raw, kind);
+    if (r.unreadable) { warnings.push(`${label}: „${raw}“ nicht lesbar.`); return undefined; }
+    if (r.value == null) return undefined;
+    if (r.value < min || r.value > max) { warnings.push(`${label}: „${raw}“ wirkt unplausibel, weggelassen.`); return undefined; }
+    if (r.note) warnings.push(`${label}: „${raw}“ ${r.note}.`);
+    return r.value;
   };
 
   // Tage
@@ -204,7 +209,7 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
     const f = (c: string) => `tag_${c}_${i}`;
     const day = `Tag ${i + 1}`;
     const w = val(f('gewicht'), `Gewicht ${day}`, 30, 300); if (w != null) weights.push(w);
-    const k = val(f('kcal'), `Kalorien ${day}`, 300, 10000);
+    const k = val(f('kcal'), `Kalorien ${day}`, 300, 10000, 'kcal');
     if (k != null) kcals.push(k);
     else if (v[f('kcalok')] && targetKcal) { kcals.push(targetKcal); kcalTicks++; }
     else kcalNoInfo++;
@@ -212,7 +217,7 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
     if (p != null) prots.push(p);
     else if (v[f('proteinok')] && targetProtein) { prots.push(targetProtein); protTicks++; }
     else protNoInfo++;
-    const s = val(f('schritte'), `Schritte ${day}`, 0, 100000); if (s != null) steps.push(s);
+    const s = val(f('schritte'), `Schritte ${day}`, 0, 100000, 'schritte'); if (s != null) steps.push(s);
     if (v[f('training')]) sessions++;
     if ([w, k, p, s].some(x => x != null) || ['kcalok', 'proteinok', 'training'].some(c => v[f(c)])) dayInfo = true;
   }
@@ -233,7 +238,7 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
   if (weights.length && weights.length < 4) warnings.push(`Nur ${weights.length} Gewichtswert${weights.length > 1 ? 'e' : ''}: der Wochenschnitt ist unsicher.`);
 
   // Woche
-  draft.sleepHours = val('schlaf', 'Schlaf', 2, 14);
+  draft.sleepHours = val('schlaf', 'Schlaf', 2, 14, 'stunden');
   const h = num(v.hunger); if (h) draft.hunger = h;
   const e = num(v.energie); if (e) draft.energy = e;
   if (v.leistung === 'besser' || v.leistung === 'gleich' || v.leistung === 'schlechter') draft.performance = v.leistung;

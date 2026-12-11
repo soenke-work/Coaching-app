@@ -6,6 +6,7 @@
 import { WISHES, type BfMethod, type CardioEntry, type CardioType } from './engine';
 import type { ClientProfile, GoalDirection, GoalSettings } from '../data/types';
 import { buildFormPdf, num, parseDate, readPdf, scale5, yesNo, type Section } from './pdfForm';
+import { countWeekdays, readNumber, type NumberKind } from './parseInput';
 
 export { num, parseDate };
 
@@ -158,17 +159,21 @@ export async function readPdfFields(bytes: ArrayBuffer | Uint8Array): Promise<Re
 export function intakeFromFields(v: Record<string, string>): IntakeResult {
   const warnings: string[] = [];
   const p: Partial<ClientProfile> = { activityMode: 'detailliert', cardio: [] };
-  const n = (k: string, label: string, min: number, max: number) => {
-    const x = num(v[k]);
-    if (v[k] && x == null) warnings.push(`${label}: „${v[k]}“ nicht lesbar.`);
-    else if (x != null && (x < min || x > max)) { warnings.push(`${label}: ${v[k]} wirkt unplausibel, bitte prüfen.`); return undefined; }
-    return x;
+  /** Zahl lesen (übliche Schreibweisen, siehe parseInput); Umrechnungen als Hinweis, Unplausibles bleibt leer */
+  const n = (k: string, label: string, min: number, max: number, kind: NumberKind = 'zahl') => {
+    const raw = v[k];
+    const r = readNumber(raw, kind);
+    if (r.unreadable) { warnings.push(`${label}: „${raw}“ nicht lesbar, Feld bleibt leer.`); return undefined; }
+    if (r.value == null) return undefined;
+    if (r.value < min || r.value > max) { warnings.push(`${label}: „${raw}“ wirkt unplausibel, Feld bleibt leer. Bitte prüfen.`); return undefined; }
+    if (r.note) warnings.push(`${label}: „${raw}“ ${r.note}.`);
+    return r.value;
   };
   if (v.geschlecht === 'm' || v.geschlecht === 'f') p.sex = v.geschlecht;
   const bd = parseDate(v.geburtsdatum);
   if (v.geburtsdatum && !bd) warnings.push(`Geburtsdatum „${v.geburtsdatum}“ nicht lesbar.`);
   if (bd) p.birthDate = bd;
-  p.heightCm = n('groesse', 'Größe', 120, 230);
+  p.heightCm = n('groesse', 'Größe (cm)', 120, 230, 'groesse');
   p.weightKg = n('gewicht', 'Gewicht', 30, 300);
   p.bodyFatPct = n('kfa', 'Körperfett', 3, 60);
   if (p.bodyFatPct != null && v.kfa_methode) p.bodyFatMethod = v.kfa_methode as BfMethod;
@@ -176,38 +181,43 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
   p.neckCm = n('hals', 'Hals', 20, 70);
   p.waistCm = n('taille', 'Taille', 40, 200);
   p.hipCm = n('huefte', 'Hüfte', 50, 200);
-  const steps = n('schritte', 'Schritte', 0, 60000);
+  const steps = n('schritte', 'Schritte', 0, 60000, 'schritte');
   if (steps != null) p.stepsPerDay = Math.round(steps);
-  const ke = n('kraft_einheiten', 'Krafttraining pro Woche', 0, 14);
+  const ke = n('kraft_einheiten', 'Krafttraining pro Woche', 0, 14, 'anzahl');
   if (ke != null) p.strengthSessionsPerWeek = ke;
-  const km = n('kraft_minuten', 'Dauer Krafttraining', 0, 240);
+  const km = n('kraft_minuten', 'Dauer Krafttraining', 0, 300, 'minuten');
   if (km != null) p.strengthMinutes = km;
   if (v.kraft_intensitaet) p.strengthIntensity = v.kraft_intensitaet as ClientProfile['strengthIntensity'];
   const cardio: CardioEntry[] = [];
   for (const i of [1, 2]) {
     const art = v[`cardio${i}_art`];
-    const min = num(v[`cardio${i}_minuten`]), wk = num(v[`cardio${i}_proWoche`]);
+    const min = n(`cardio${i}_minuten`, `Cardio ${i} Minuten`, 1, 600, 'minuten'), wk = n(`cardio${i}_proWoche`, `Cardio ${i} pro Woche`, 0, 21, 'anzahl');
     if (art && min && wk) cardio.push({ type: cardioType(art), minutesPerSession: min, sessionsPerWeek: wk });
     else if (art || min || wk) warnings.push(`Cardio ${i} unvollständig (Art, Minuten und pro Woche nötig).`);
   }
   p.cardio = cardio;
-  p.trainingYears = n('trainingsjahre', 'Trainingsjahre', 0, 60);
-  p.trainingDaysPossible = n('trainingstage', 'Mögliche Trainingstage', 0, 7);
-  p.minutesPerSession = n('einheit_minuten', 'Zeit pro Einheit', 0, 300);
+  p.trainingYears = n('trainingsjahre', 'Trainingsjahre', 0, 60, 'jahre');
+  // „Di, Mi, Do“, „Mo-Fr“, „täglich“ → Anzahl Tage
+  const dayCount = readNumber(v.trainingstage).value == null || /[a-z]/i.test(v.trainingstage ?? '') ? countWeekdays(v.trainingstage) : undefined;
+  if (dayCount != null) {
+    p.trainingDaysPossible = dayCount;
+    warnings.push(`Mögliche Trainingstage: „${v.trainingstage}“ als ${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} übernommen.`);
+  } else p.trainingDaysPossible = n('trainingstage', 'Mögliche Trainingstage', 0, 7, 'anzahl');
+  p.minutesPerSession = n('einheit_minuten', 'Zeit pro Einheit', 0, 300, 'minuten');
   if (v.equipment) p.equipment = v.equipment as ClientProfile['equipment'];
   p.trainingTimeOfDay = v.trainingszeit;
   p.weakPoints = v.schwachstellen;
   p.injuries = v.verletzungen;
-  p.mealsPerDay = n('mahlzeiten', 'Mahlzeiten', 1, 10);
-  p.currentIntakeKcal = n('kcal_aktuell', 'Aktuelle Kalorien', 800, 8000);
+  p.mealsPerDay = n('mahlzeiten', 'Mahlzeiten', 1, 10, 'anzahl');
+  p.currentIntakeKcal = n('kcal_aktuell', 'Aktuelle Kalorien', 800, 8000, 'kcal');
   if (v.gewicht_stabil) p.weightStable = v.gewicht_stabil === 'ja';
   if (v.tracking) p.tracking = v.tracking as ClientProfile['tracking'];
   if (v.ernaehrungsform) p.dietForm = v.ernaehrungsform as ClientProfile['dietForm'];
   p.allergies = v.unvertraeglichkeiten;
   p.dislikes = v.abneigungen;
   p.alcohol = v.alkohol;
-  p.weeksInDeficit = n('diaet_wochen', 'Wochen in Diät', 0, 520);
-  p.sleepHours = n('schlaf', 'Schlaf', 2, 14);
+  p.weeksInDeficit = n('diaet_wochen', 'Wochen in Diät', 0, 520, 'wochen');
+  p.sleepHours = n('schlaf', 'Schlaf', 2, 14, 'stunden');
   const st = num(v.stress);
   if (st != null) p.stress = st;
   p.medicalConditions = v.vorerkrankungen;
@@ -230,17 +240,18 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
   let goal: GoalSettings | undefined;
   if (dirs.length) {
     goal = { directions: dirs, mode: 'asap' };
-    const mk = num(v.muskel_kg); if (dirs.includes('muskel') && mk) { goal.muscleMode = 'kg'; goal.muscleKg = mk; }
-    const ak = num(v.abnehmen_kg), zk = num(v.ziel_kfa);
+    const mk = n('muskel_kg', 'Ziel Muskeln', 0.1, 30); if (dirs.includes('muskel') && mk) { goal.muscleMode = 'kg'; goal.muscleKg = mk; }
+    const ak = n('abnehmen_kg', 'Ziel Abnehmen', 0.1, 150), zk = n('ziel_kfa', 'Ziel Körperfett', 3, 50);
     if (dirs.includes('abnehmen')) {
       if (ak) { goal.lossMode = 'kg'; goal.lossKg = ak; } else if (zk) { goal.lossMode = 'kfa'; goal.targetBfPct = zk; }
     }
-    const gk = num(v.zunehmen_kg); if (dirs.includes('zunehmen') && gk) { goal.gainMode = 'kg'; goal.gainKg = gk; }
-    if (v.zeit === 'monate' && num(v.monate)) { goal.mode = 'monate'; goal.months = num(v.monate); }
+    const gk = n('zunehmen_kg', 'Ziel Zunehmen', 0.1, 50); if (dirs.includes('zunehmen') && gk) { goal.gainMode = 'kg'; goal.gainKg = gk; }
+    const months = n('monate', 'Monate', 0.5, 60, 'monate');
+    if (v.zeit === 'monate' && months) { goal.mode = 'monate'; goal.months = months; }
     else if (v.zeit === 'datum' || (!v.zeit && v.datum)) {
       const d = parseDate(v.datum);
       if (d) { goal.mode = 'datum'; goal.eventDate = d; goal.eventName = v.anlass; } else if (v.datum) warnings.push(`Zieldatum „${v.datum}“ nicht lesbar.`);
-    } else if (!v.zeit && num(v.monate)) { goal.mode = 'monate'; goal.months = num(v.monate); }
+    } else if (!v.zeit && months) { goal.mode = 'monate'; goal.months = months; }
     const allowed = WISHES.filter(w => (w.for === 'aufbau' && (dirs.includes('muskel') || dirs.includes('zunehmen'))) || (w.for === 'abnehmen' && dirs.includes('abnehmen')));
     const wishes = allowed.filter(w => v[`wunsch_${w.id}`]).map(w => w.id);
     // sich ausschließende Wünsche: den zuerst genannten behalten
@@ -252,7 +263,7 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
     }
     if (kept.length) goal.wishes = kept;
     if (dirs.includes('muskel') || dirs.includes('zunehmen')) {
-      const ek = num(v.ende_kfa), eg = num(v.ende_kg);
+      const ek = n('ende_kfa', 'Ende bei Körperfett', 3, 50), eg = n('ende_kg', 'Ende bei Gewicht', 30, 300);
       if (ek) { goal.endMode = 'kfa'; goal.endBfPct = ek; } else if (eg) { goal.endMode = 'kg'; goal.endWeightKg = eg; }
     }
   }

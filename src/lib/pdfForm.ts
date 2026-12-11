@@ -2,7 +2,7 @@
  * Baukasten für ausfüllbare PDFs (Fragebogen, Wochen-Check-in): Abschnitte aus Zeilen mit
  * Textfeldern, Auswahl, Häkchen, Hinweisen und Info-Tabellen. Erzeugt mit pdf-lib im Browser.
  */
-import { PDFCheckBox, PDFDocument, PDFName, PDFRadioGroup, PDFString, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFArray, PDFCheckBox, PDFDocument, PDFHexString, PDFName, PDFRadioGroup, PDFString, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 
 export type Opt = { value: string; label: string };
 export type Item =
@@ -277,10 +277,39 @@ export async function readPdf(bytes: ArrayBuffer | Uint8Array): Promise<{ fields
   for (const f of pdf.getForm().getFields()) {
     const n = f.getName();
     if (f instanceof PDFTextField) { const v = f.getText()?.trim(); if (v) fields[n] = v; }
-    else if (f instanceof PDFCheckBox) { if (f.isChecked()) fields[n] = 'ja'; }
-    else if (f instanceof PDFRadioGroup) { const v = f.getSelected(); if (v) fields[n] = v; }
+    else if (f instanceof PDFCheckBox) { if (buttonValue(f)) fields[n] = 'ja'; }
+    else if (f instanceof PDFRadioGroup) { const v = buttonValue(f); if (v) fields[n] = v; }
   }
   return { fields, keywords: pdf.getKeywords() ?? '' };
+}
+
+/** Text eines PDF-Objekts (Name, String oder Hex-String) ohne führenden Schrägstrich */
+function pdfText(o: unknown): string | undefined {
+  if (o instanceof PDFName) return o.decodeText().replace(/^\//, '');
+  if (o instanceof PDFString || o instanceof PDFHexString) return o.decodeText();
+  return undefined;
+}
+
+/**
+ * Gewählter Wert eines Kästchens oder Auswahlkreises, egal mit welchem Programm ausgefüllt.
+ * Chrome/Adobe speichern den Wert als Namen (/0, /Yes), Apple (iPhone, Mac-Vorschau) teils als Text („0“, „Yes“)
+ * und manche Apps nur den Zustand des angeklickten Kreises. Bei Auswahlkreisen steht die Nummer der Option
+ * (die Zustände heißen 0, 1, 2 …); sie wird über die Optionsliste (/Opt) in den eigentlichen Wert übersetzt.
+ */
+export function buttonValue(f: PDFCheckBox | PDFRadioGroup): string | undefined {
+  const dict = f.acroField.dict;
+  let v = pdfText(dict.lookup(PDFName.of('V')));
+  if (!v || v === 'Off') {
+    // nur der Zustand des Widgets gesetzt
+    v = f.acroField.getWidgets().map(w => pdfText(w.dict.lookup(PDFName.of('AS')))).find(x => x && x !== 'Off');
+  }
+  if (!v || v === 'Off') return undefined;
+  if (f instanceof PDFCheckBox) return v;
+  const optArr = dict.lookup(PDFName.of('Opt'));
+  const opts = optArr instanceof PDFArray ? optArr.asArray().map(o => pdfText(dict.context.lookup(o)) ?? '') : [];
+  // Zustände der Kreise heißen 0, 1, 2 … (Nummer der Option); erst danach als Wert selbst lesen
+  if (/^\d+$/.test(v) && Number(v) < opts.length) return opts[Number(v)];
+  return v;
 }
 
 /** Zahl aus Freitext: „68,5“, „68.5“, „7.500“ (Tausenderpunkt), „ca. 2000 kcal“ */
@@ -293,17 +322,37 @@ export const num = (s?: string) => {
   return m ? Number(m[0]) : undefined;
 };
 
-/** TT.MM.JJJJ, T.M.JJ oder JJJJ-MM-TT → JJJJ-MM-TT */
+const MONTHS = ['jan', 'feb', 'mär', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
+const MONTHS_ALT: Record<string, number> = { mar: 3, maer: 3, oct: 10, dec: 12, may: 5 };
+
+/**
+ * Datum in üblichen Schreibweisen → JJJJ-MM-TT:
+ * 17.12.2004, 17.12.04, 17/12/2004, 17-12-2004, 17 12 2004, 17122004, 2004-12-17, 2004/12/17,
+ * „17. Dezember 2004“, „17 Dez. 04“
+ */
 export function parseDate(s?: string): string | undefined {
   if (!s) return undefined;
-  const t = s.trim();
-  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
-  if (!m) return undefined;
-  let y = Number(m[3]);
-  if (y < 100) y += y > (new Date().getFullYear() % 100) ? 1900 : 2000;
-  const d = Number(m[1]), mo = Number(m[2]);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return undefined;
-  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const t = s.trim().toLowerCase().replace(/^(am|geb\.?|geboren( am)?)\s+/, '').replace(/\s+/g, ' ');
+  const out = (y: number, mo: number, d: number) => {
+    if (y < 100) y += y > (new Date().getFullYear() % 100) ? 1900 : 2000;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900 || y > 2100) return undefined;
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCMonth() !== mo - 1) return undefined; // z. B. 31.02.
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  };
+  let m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (m) return out(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = t.match(/^(\d{1,2})\s*[./\- ]\s*(\d{1,2})\s*[./\- ]\s*(\d{2}|\d{4})$/);
+  if (m) return out(Number(m[3]), Number(m[2]), Number(m[1]));
+  m = t.match(/^(\d{2})(\d{2})(\d{4})$/);
+  if (m) return out(Number(m[3]), Number(m[2]), Number(m[1]));
+  // Monatsname: „17. Dezember 2004“, „17 dez. 04“
+  m = t.match(/^(\d{1,2})\.?\s*([a-zäöü]+)\.?\s*(\d{2}|\d{4})$/);
+  if (m) {
+    const key = m[2].slice(0, 3);
+    let mo = MONTHS.indexOf(key) + 1;
+    if (!mo) mo = MONTHS_ALT[key] ?? MONTHS_ALT[m[2].slice(0, 4)] ?? 0;
+    if (mo) return out(Number(m[3]), mo, Number(m[1]));
+  }
+  return undefined;
 }

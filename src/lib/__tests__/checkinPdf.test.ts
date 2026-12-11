@@ -57,7 +57,7 @@ describe('Wochen-Check-in-PDF', () => {
     expect(r.draft.bodyFatMethod).toBe('visual');
     expect(r.draft.trainingSessions).toBe(0);
     expect(r.warnings.join(' ')).toMatch(/an 5 Tagen weder Wert noch Häkchen/);
-    expect(r.warnings.join(' ')).toMatch(/Gewicht Tag 1: 680/);
+    expect(r.warnings.join(' ')).toMatch(/Gewicht Tag 1: „680“/);
   });
 
   it('erkennt die Art des Bogens', async () => {
@@ -85,5 +85,9 @@ describe('Wochen-Bogen mit Training und Messwoche', () => {
     const pdf = await PDFDocument.load(await generateCheckInPdf({ ...sheet, training, hevy: true }));
     expect(pdf.getForm().getFields().some(x => x.getName().startsWith('tr_'))).toBe(false);
     expect(pdf.getForm().getTextField('taille')).toBeTruthy();
+  });
+  it('Schritte als „8k“', () => {
+    const r = checkInFromFields({ tag_schritte_0: '8k', tag_schritte_1: '9 Tsd.', tag_schritte_2: '7.500' }, 'coaching-checkin-v1 client:x checkin:2026-12-18 kcal:2000 protein:120');
+    expect(r.draft.avgSteps).toBeCloseTo(8167, 0);
   });
 });

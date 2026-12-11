@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { generateIntakePdf, intakeFromFields, parseDate, parseIntakePdf } from '../intake';
 
 async function filled(values: Record<string, string | boolean>) {
@@ -63,5 +63,53 @@ describe('Zahlen aus Freitext', () => {
     expect(num('12.000 Schritte')).toBe(12000);
     expect(num('ca. 2000 kcal')).toBe(2000);
     expect(num('1.234,5')).toBe(1234.5);
+  });
+});
+
+describe('Andere PDF-Programme (z. B. Apple)', () => {
+  /** Werte so speichern, wie es die Apple-Anzeige tut: als Text statt Name, Kreise als Nummer der Option, Zustand aus */
+  async function appleStyle(text: Record<string, string>, radios: Record<string, string>, checks: string[], onlyState: string[] = []) {
+    const pdf = await PDFDocument.load(await generateIntakePdf({ coachName: 'Test' }));
+    const form = pdf.getForm();
+    for (const [k, v] of Object.entries(text)) form.getTextField(k).setText(v);
+    for (const [k, idx] of Object.entries(radios)) {
+      const f = form.getRadioGroup(k).acroField;
+      f.dict.set(PDFName.of('V'), PDFString.of(idx));
+      for (const w of f.getWidgets()) w.dict.set(PDFName.of('AS'), PDFName.of('Off'));
+    }
+    for (const k of checks) {
+      const f = form.getCheckBox(k).acroField;
+      f.dict.set(PDFName.of('V'), PDFString.of('Yes'));
+      for (const w of f.getWidgets()) w.dict.set(PDFName.of('AS'), PDFName.of('Off'));
+    }
+    // nur der Zustand des Widgets gesetzt, kein Wert
+    for (const k of onlyState) {
+      const f = form.getRadioGroup(k).acroField;
+      f.dict.delete(PDFName.of('V'));
+      f.getWidgets()[1].dict.set(PDFName.of('AS'), PDFName.of('1'));
+    }
+    return pdf.save({ updateFieldAppearances: false });
+  }
+  it('Kreise als Nummer, Häkchen als Text, nur Zustand', async () => {
+    const r = await parseIntakePdf(await appleStyle(
+      { name: 'Test Person', groesse: '180', gewicht: '80', einwilligung_datum: '11.12.2026', einwilligung_name: 'Test Person' },
+      { equipment: '0', ernaehrungsform: '2', stress: '3', tracking: '1' },
+      ['ziel_muskel', 'einwilligung'],
+      ['geschlecht'],
+    ));
+    expect(r.profile).toMatchObject({ equipment: 'studio', dietForm: 'vegan', stress: 4, tracking: 'geschaetzt', sex: 'f' });
+    expect(r.goal?.directions).toEqual(['muskel']);
+    expect(r.warnings.join(' ')).not.toContain('Einwilligung');
+  });
+  it('übliche Schreibweisen', () => {
+    const r = intakeFromFields({ groesse: '1.77', schritte: '7 k', trainingsjahre: '4-5', schlaf: '7 bis 9', trainingstage: 'Di,mi,do,fr,So', mahlzeiten: '3' });
+    expect(r.profile).toMatchObject({ heightCm: 177, stepsPerDay: 7000, trainingYears: 4.5, sleepHours: 8, trainingDaysPossible: 5, mealsPerDay: 3 });
+    expect(r.warnings.filter(w => w.includes('übernommen'))).toHaveLength(4); // „7 k“ ist eindeutig, ohne Hinweis
+    expect(intakeFromFields({ schritte: '8.500' }).profile.stepsPerDay).toBe(8500);
+    expect(intakeFromFields({ trainingstage: 'so oft es geht' }).profile.trainingDaysPossible).toBeUndefined();
+    expect(intakeFromFields({ trainingstage: '4' }).profile.trainingDaysPossible).toBe(4);
+    const bad = intakeFromFields({ groesse: '17' });
+    expect(bad.profile.heightCm).toBeUndefined();
+    expect(bad.warnings[0]).toContain('Feld bleibt leer');
   });
 });
