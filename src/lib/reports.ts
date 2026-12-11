@@ -105,6 +105,8 @@ const TARGET_LABEL: Record<string, string> = { gewicht: 'Gewicht (Tempo)', kcal:
  */
 export function targetLines(o: {
   weeks: WeekEval[]; phases: PhaseRecord[]; from: string; to: string; hasSteps: (p: PhaseRecord) => boolean; sessions?: number;
+  /** heute: Wochen, deren Check-in-Fenster noch offen ist, zählen nur, wenn schon ein Check-in da ist */
+  today?: string;
 }): TargetLine[] {
   const n = Math.max(1, Math.round(days(o.from, o.to) / 7));
   const acc = new Map<string, { reached: number; total: number; missing: number }>();
@@ -112,6 +114,7 @@ export function targetLines(o: {
     const due = addDays(o.from, 7 * (k + 1));
     const lo = addDays(due, -4), hi = addDays(due, 3);
     const ev = [...o.weeks].reverse().find(w => w.c.date > lo && w.c.date <= hi);
+    if (!ev && o.today && hi > o.today) continue;
     const phase = ev?.phase ?? phaseAt(o.phases, due);
     if (!phase) continue;
     const keys = ['gewicht', 'kcal', 'protein', ...(o.hasSteps(phase) ? ['schritte'] : []), ...(o.sessions ? ['training'] : [])];
@@ -157,6 +160,8 @@ function trainingPart(workouts: WorkoutRecord[], client: ClientRecord, from: str
   for (const d of trainingOverview(ws, client.training)) {
     if (!d.active) continue;
     for (const e of d.exercises) {
+      // nicht mehr im Plan: an diesem Tag seit über 2 Wochen nicht mehr gemacht
+      if (days(e.lastStart.slice(0, 10), d.lastStart.slice(0, 10)) > 14) continue;
       const within = e.sessions.filter(s => inP(s.start));
       if (!within.length) continue;
       // vorher: letzte Einheit bis zum Beginn; neu dazugekommene Übungen ab ihrer ersten Einheit
@@ -219,7 +224,7 @@ export interface ReportCtx {
   phaseLabel: (p: PhaseRecord) => string;
 }
 
-export function quarterReport(ctx: ReportCtx, q: { n: number; from: string; to: string }, withTraining: boolean): ReportContent {
+export function quarterReport(ctx: ReportCtx, q: { n: number; from: string; to: string }, withTraining: boolean, today = new Date().toISOString().slice(0, 10)): ReportContent {
   const pts = points(ctx.client, ctx.checkIns);
   // Daten bis zum letzten Check-in des Quartals (bei laufendem Quartal bis heute)
   const to = ctx.checkIns.map(c => c.date).filter(d => d > q.from && d <= q.to).sort().pop() ?? q.to;
@@ -227,7 +232,7 @@ export function quarterReport(ctx: ReportCtx, q: { n: number; from: string; to: 
   return {
     kind: 'quartal', quarter: q.n, from: q.from, to, achieved: [], highlights: [],
     rows: ORDER[goalType(ctx.client.goal?.directions)].map(l => rows.get(l)).filter((r): r is MeasureRow => !!r),
-    targets: targetLines({ weeks: ctx.weeks, phases: ctx.phases, from: q.from, to: q.to, hasSteps: ctx.hasSteps, sessions: ctx.client.profile.strengthSessionsPerWeek }),
+    targets: targetLines({ weeks: ctx.weeks, phases: ctx.phases, from: q.from, to: q.to, hasSteps: ctx.hasSteps, sessions: ctx.client.profile.strengthSessionsPerWeek, today }),
     phases: phaseLines(pts, ctx.phases, q.from, to, ctx.phaseLabel),
     series: seriesFor(pts, q.from, to),
     training: withTraining ? trainingPart(ctx.workouts, ctx.client, q.from, to) : undefined,

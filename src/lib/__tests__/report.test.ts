@@ -68,6 +68,12 @@ describe('Quartalsbericht', () => {
     expect(r.phases[0].actual).toBeCloseTo(-4.8);
     expect(r.phases[0].planned!).toBeLessThan(0);
   });
+  it('laufendes Quartal: kommende Wochen zählen nicht', () => {
+    const part = cis.filter(c => c.date <= '2026-02-05');
+    const r3 = quarterReport(ctx(client({ directions: ['abnehmen'], mode: 'asap' }), part), quarters('2026-01-01', '2026-02-09')[0], false, '2026-02-09');
+    const kcal = r3.targets.find(t => t.label === 'Kalorien')!;
+    expect(kcal).toMatchObject({ total: 5, missing: 1, reached: 4 });
+  });
   it('keine Fettmasse bei unterschiedlicher Methode', () => {
     const other = cis.map(c => (c.date === '2026-03-26' ? { ...c, bodyFatMethod: 'bia' as const } : c));
     const r2 = quarterReport(ctx(client({ directions: ['abnehmen'], mode: 'asap' }), other), quarters('2026-01-01', '2026-04-10')[0], false);
