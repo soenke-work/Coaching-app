@@ -6,6 +6,7 @@ import { computeAll, fmtDate } from '../data/compute';
 import { phaseConfig, daysBetween } from '../lib/engine';
 import { checkInSchedule, checkInSignals, deleteFrom, INACTIVE_DAYS, type Schedule, type Signal } from '../lib/coaching';
 import { trainingOverview } from '../lib/training';
+import { REPORT_WEEKS } from '../lib/reportPdf';
 import type { ClientRecord, PhaseRecord } from '../data/types';
 import { Button, Card, Empty, TextInput, cx } from '../ui/kit';
 import { useConfig, useSettings } from '../ui/hooks';
@@ -14,7 +15,7 @@ import { IntakeButtons } from '../ui/IntakeButtons';
 interface Todo { level: 0 | 1 | 2; icon: string; text: string; to: string }
 interface RowData {
   c: ClientRecord; lastDate?: string; phase?: PhaseRecord; schedule: Schedule; signals: Signal[];
-  adjust?: number; due?: string; stuck: number; hevyStale?: number; delFrom?: string; inactiveDays?: number;
+  adjust?: number; due?: string; reportDue?: boolean; stuck: number; hevyStale?: number; delFrom?: string; inactiveDays?: number;
 }
 
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -32,6 +33,7 @@ function todos(r: RowData, today: string): Todo[] {
   for (const x of r.signals) out.push({ level: x.level === 'achtung' ? 0 : 1, icon: '⚠️', text: x.title, to: `${base}/checkins` });
   if (r.due) out.push({ level: 1, icon: '➡️', text: r.due === 'Ziel erreicht' ? 'Ziel erreicht: nächsten Schritt besprechen' : `Phasenwechsel fällig: ${r.due}`, to: `${base}/ziel` });
   if (r.adjust != null) out.push({ level: 1, icon: '⚡', text: `Anpassung empfohlen: ${r.adjust > 0 ? '+' : ''}${r.adjust} kcal`, to: `${base}/checkins` });
+  if (r.reportDue) out.push({ level: 2, icon: '📊', text: 'Quartalsbericht fällig', to: `${base}/checkins` });
   if (s.sheetMissing) out.push({ level: 2, icon: '📤', text: `Wochen-Bogen für ${dShort(s.nextDue)} senden`, to: `${base}/checkins` });
   if (r.hevyStale != null) out.push({ level: 2, icon: '🏋️', text: `Keine neuen Trainings seit ${r.hevyStale} Tagen: Hevy-Export anfordern`, to: `${base}/training` });
   if (r.stuck >= 3) out.push({ level: 2, icon: '⏸', text: `${r.stuck} Übungen stagnieren`, to: `${base}/training` });
@@ -68,6 +70,9 @@ export default function ClientList() {
         const age = daysBetween(lastW.slice(0, 10), today);
         if (ws.some(w => w.source === 'hevy') && age > 8 && age < INACTIVE_DAYS) row.hevyStale = Math.round(age);
       }
+      // Quartalsbericht alle 12 Wochen (ab erstem Check-in bzw. letztem Bericht)
+      const repRef = c.reportSentAt ?? cis[0]?.date;
+      if (repRef && cis.length >= 4 && daysBetween(repRef, today) >= REPORT_WEEKS * 7) row.reportDue = true;
       if (c.endedAt) row.delFrom = deleteFrom(c.endedAt, settings?.retention);
       const since = lastDate ? daysBetween(lastDate, today) : daysBetween(new Date(c.createdAt).toISOString().slice(0, 10), today);
       if (!c.endedAt && since >= INACTIVE_DAYS) row.inactiveDays = Math.round(since);

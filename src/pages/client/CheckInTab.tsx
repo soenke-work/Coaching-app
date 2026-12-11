@@ -16,37 +16,39 @@ import type { CheckInImport } from '../../lib/checkinPdf';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 
 const PERF = { besser: '↑', gleich: '→', schlechter: '↓' } as const;
-/** Monatsbericht für den Klienten */
-function ReportCard({ client, checkIns, workouts, full, cfg, weeks, onClose }: Pick<TabProps, 'client' | 'checkIns' | 'workouts' | 'full' | 'cfg'> & { weeks: WeekEval[]; onClose: () => void }) {
+/** Quartalsbericht für den Klienten */
+function ReportCard({ client, checkIns, workouts, full, cfg, onClose }: Pick<TabProps, 'client' | 'checkIns' | 'workouts' | 'full' | 'cfg'> & { onClose: () => void }) {
   const settings = useSettings();
   const last = checkIns[checkIns.length - 1]?.date ?? todayIso();
   const first = checkIns[0]?.date ?? last;
-  const [span, setSpan] = useState<'4' | 'alles'>('4');
+  const [span, setSpan] = useState<'12' | 'alles'>('12');
   const [note, setNote] = useState('');
+  const [withTraining, setWithTraining] = useState(!!client.goal?.directions?.includes('muskel'));
   const [busy, setBusy] = useState(false);
-  const from = span === '4' ? addDaysIso(last, -28) : addDaysIso(first, -1);
+  const from = span === '12' ? addDaysIso(last, -7 * 12) : addDaysIso(first, -1);
   const send = async () => {
     setBusy(true);
     try {
       const { generateReportPdf, reportData } = await import('../../lib/reportPdf');
-      const inP = weeks.filter(w => w.c.date > from && w.c.date <= last);
-      const data = reportData({
-        checkIns, workouts, training: client.training, from, to: last,
-        weekTargets: { met: inP.reduce((a, w) => a + w.targets.filter(t => t.status === 'ok').length, 0), total: inP.reduce((a, w) => a + w.targets.length, 0) },
-      });
+      const data = reportData({ checkIns, workouts, training: client.training, from, to: last, withTraining });
       const p = full.activePhase;
       const bytes = await generateReportPdf({ ...data, coachName: settings?.coachName, clientName: client.name, note, phaseLabel: p ? p.planLabel ?? phaseConfig(p.phase, cfg).label : undefined });
       const safe = client.name.trim().replace(/[^\p{L}\p{N}]+/gu, '-') || 'Klient';
-      if (await sharePdf(bytes, `Monatsbericht_${safe}_${last}.pdf`, 'Monatsbericht')) onClose();
+      if (await sharePdf(bytes, `Quartalsbericht_${safe}_${last}.pdf`, 'Quartalsbericht')) {
+        const fresh = await db.clients.get(client.id);
+        if (fresh) await saveClient({ ...fresh, reportSentAt: todayIso() });
+        onClose();
+      }
     } finally { setBusy(false); }
   };
   return (
-    <Card title="Monatsbericht" action={<button className="px-1 text-slate-500" onClick={onClose} aria-label="Schließen">✕</button>}>
+    <Card title="Quartalsbericht" action={<button className="px-1 text-slate-500" onClick={onClose} aria-label="Schließen">✕</button>}>
       <div className="space-y-3">
-        <p className="text-sm text-slate-600">PDF für den Klienten: Gewicht, Taille, KFA, erreichte Wochenziele, Gewichtskurve und die größten Fortschritte im Training, dazu dein Kommentar.</p>
-        <Field label="Zeitraum"><Segmented value={span} onChange={setSpan} options={[{ value: '4', label: 'Letzte 4 Wochen' }, { value: 'alles', label: 'Seit Start' }]} /></Field>
+        <p className="text-sm text-slate-600">PDF für den Klienten: dein Kommentar, Gewicht, Umfänge und KFA (in diesem Zeitraum und seit Start), Kurven für Gewicht und Taille, auf Wunsch der Kraftzuwachs.{client.reportSentAt && ` Letzter Bericht: ${fmtDate(client.reportSentAt)}.`}</p>
+        <Field label="Zeitraum"><Segmented value={span} onChange={setSpan} options={[{ value: '12', label: 'Letzte 12 Wochen' }, { value: 'alles', label: 'Seit Start' }]} /></Field>
         <p className="text-xs text-slate-500">{fmtDate(addDaysIso(from, 1))} bis {fmtDate(last)} (bis zum letzten Check-in)</p>
-        <Field label="Dein Kommentar (optional)"><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starker Monat: 2 kg runter und trotzdem stärker geworden. Nächster Fokus: …" /></Field>
+        <div className="rounded-xl bg-slate-50 px-3 py-1"><Toggle checked={withTraining} onChange={setWithTraining} label="Kraftzuwachs mit aufnehmen (stärkster Satz je Übung)" /></div>
+        <Field label="Dein Kommentar"><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starkes Quartal: Taille −6 cm, obwohl die Waage im November stand. Nächster Fokus: …" /></Field>
         <div className="flex justify-end"><Button disabled={busy || !checkIns.length} onClick={send}>{busy ? 'Erstellt …' : '📊 PDF senden'}</Button></div>
       </div>
     </Card>
@@ -394,7 +396,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" small onClick={() => setSending(s => !s)}>📤 Wochen-Bogen senden</Button>
           <Button variant="secondary" small onClick={() => fileInput.current?.click()}>📥 Check-in aus PDF</Button>
-          {checkIns.length > 0 && <Button variant="secondary" small onClick={() => setReporting(r => !r)}>📊 Monatsbericht</Button>}
+          {checkIns.length > 0 && <Button variant="secondary" small onClick={() => setReporting(r => !r)}>📊 Quartalsbericht</Button>}
           <Button small onClick={startNew}>+ Check-in</Button>
         </div>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
@@ -412,7 +414,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
           </ul>
         </Card>
       )}
-      {reporting && <ReportCard client={client} checkIns={checkIns} workouts={workouts} full={full} cfg={cfg} weeks={weeks} onClose={() => setReporting(false)} />}
+      {reporting && <ReportCard client={client} checkIns={checkIns} workouts={workouts} full={full} cfg={cfg} onClose={() => setReporting(false)} />}
       {sending && <SendSheet client={client} full={full} cfg={cfg} checkIns={checkIns} workouts={workouts} schedule={schedule} onClose={() => setSending(false)} />}
 
       {suggestion && !dismissed && activePhase && (
