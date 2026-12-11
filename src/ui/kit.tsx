@@ -9,9 +9,9 @@ export const n1 = (v: number | undefined) => (v == null || isNaN(v) ? '–' : v.
 /** kcal auf 10 gerundet */
 export const kcal = (v: number | undefined) => (v == null || isNaN(v) ? '–' : (Math.round(v / 10) * 10).toLocaleString('de-DE'));
 
-export function Card({ children, className, title, action, info }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; info?: string }) {
+export function Card({ children, className, title, action, info, id }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; info?: string; id?: string }) {
   return (
-    <section className={cx('rounded-2xl bg-card shadow-sm ring-1 ring-slate-200', className)}>
+    <section id={id} className={cx('rounded-2xl bg-card shadow-sm ring-1 ring-slate-200', className)}>
       {(title || action) && (
         <div className="flex items-start justify-between gap-2 px-4 pt-4">
           {title && <h2 className="text-base font-semibold text-slate-800">{title}{info && <Why text={info} />}</h2>}

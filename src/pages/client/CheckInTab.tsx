@@ -360,6 +360,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
   const so = full.stepOption;
   const hevyImp = useHevyImport(client.id);
   const trainDays = useMemo(() => trainingOverview(workouts, client.training).filter(d => d.active), [workouts, client.training]);
+  const hevy = usesHevy(client.profile, workouts);
 
   if (editing) return <CheckInForm key={editing.id} initial={editing} notice={notice} workouts={pendingWorkouts} onDone={() => { setEditing(null); setNotice(undefined); setPendingWorkouts(undefined); }} cycle={client.profile.cycleTracking} />;
 
@@ -373,14 +374,25 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Check-ins</h2>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" small onClick={() => setSending(s => !s)}>📤 Wochen-Bogen senden</Button>
-          <Button variant="secondary" small onClick={() => fileInput.current?.click()}>📥 Check-in aus PDF</Button>
-          <Button variant="secondary" small onClick={hevyImp.open}>📥 Hevy-Datei</Button>
+          {!hevy && <Button variant="secondary" small onClick={hevyImp.open}>📥 Hevy-Datei</Button>}
           {checkIns.length > 0 && <Button variant="secondary" small onClick={() => setReporting(r => !r)}>📊 Bericht</Button>}
           <Button small onClick={startNew}>+ Check-in</Button>
         </div>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
       </div>
+      <StepGuide
+        hevy={hevy}
+        done={{
+          checkIn: !!last && daysBetween(last.date, todayIso()) <= 4,
+          hevyFile: workouts.some(w => !w.deletedAt && w.source === 'hevy' && w.start.slice(0, 10) > addDays(todayIso(), -7)),
+          adjust: !!last && daysBetween(last.date, todayIso()) <= 4 && !(suggestion && suggestion.kcalChange !== 0 && !dismissed),
+          sheet: !schedule.sheetMissing && schedule.status !== 'ueberfaellig' && schedule.status !== 'heute',
+        }}
+        hasSuggestion={!!(suggestion && suggestion.kcalChange !== 0 && !dismissed)}
+        onPdf={() => fileInput.current?.click()} onHevy={hevyImp.open}
+        onAdjust={() => document.getElementById('vorschlag')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        onSend={() => setSending(s => !s)}
+      />
       {hevyImp.input}
       {importError && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{importError}</p>}
       {hevyImp.msg && <p className={cx('rounded-xl px-3 py-2 text-sm', hevyImp.msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{hevyImp.msg.text}</p>}
@@ -400,7 +412,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
       {sending && <SendSheet client={client} full={full} cfg={cfg} checkIns={checkIns} workouts={workouts} schedule={schedule} onClose={() => setSending(false)} />}
 
       {suggestion && !dismissed && activePhase && (
-        <Card className={cx(suggestion.kcalChange !== 0 ? 'ring-2 ring-amber-400' : '')}>
+        <Card id="vorschlag" className={cx('scroll-mt-4', suggestion.kcalChange !== 0 ? 'ring-2 ring-amber-400' : '')}>
           <div className="text-base font-semibold">{suggestion.kcalChange !== 0 ? '💡 Anpassung empfohlen' : suggestion.deferred ? '⏸ Noch abwarten (Zyklus)' : '✅ Im Plan'}</div>
           {suggestion.kcalChange !== 0 && (
             <div className="mt-3 grid gap-2.5 sm:grid-cols-[auto_1fr] sm:items-center">
@@ -584,5 +596,37 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
       </>}
       <p className="text-xs text-slate-500">Adaptiver Verbrauch: {full.adaptive.available ? `${kcal(full.adaptive.tdeeReal!.value)} kcal` : 'noch nicht genug Daten'}. {full.adaptive.notes.join(' ')} (Formel-TDEE: {kcal(full.result.tdeeDetail.main.value)} kcal; Energie je kg: {cfg.kcalPerKg} kcal.)</p>
     </div>
+  );
+}
+
+/** Ablauf am Check-in-Tag: nummerierte Schritte in der richtigen Reihenfolge, mit Häkchen wenn erledigt */
+function StepGuide({ hevy, done, hasSuggestion, onPdf, onHevy, onAdjust, onSend }: {
+  hevy: boolean;
+  done: { checkIn: boolean; hevyFile: boolean; adjust: boolean; sheet: boolean };
+  hasSuggestion: boolean;
+  onPdf: () => void; onHevy: () => void; onAdjust: () => void; onSend: () => void;
+}) {
+  const steps = [
+    { key: 'pdf', title: 'Check-in-PDF einlesen', text: 'Ausgefüllter Bogen', ok: done.checkIn, button: '📥 PDF', on: onPdf },
+    ...(hevy ? [{ key: 'hevy', title: 'Hevy-Datei einlesen', text: 'Für die neuen Trainingsziele', ok: done.hevyFile, button: '📥 Hevy', on: onHevy }] : []),
+    { key: 'adjust', title: 'Anpassung prüfen', text: hasSuggestion ? 'A, B oder C antippen' : done.checkIn ? 'Keine offen' : 'Nach dem Einlesen', ok: done.adjust, button: hasSuggestion ? '💡 Ansehen' : undefined, on: onAdjust },
+    { key: 'send', title: 'Wochen-Bogen senden', text: 'Mit den neuen Zielen', ok: done.sheet, button: '📤 Senden', on: onSend },
+  ];
+  const next = steps.findIndex(x => !x.ok);
+  return (
+    <Card title="Ablauf am Check-in-Tag" info="In dieser Reihenfolge, damit der neue Wochen-Bogen die aktuellen Werte enthält: angepasste Kalorien, aktuelles Schritt-Ziel und neue Trainingsziele. Ein Häkchen heißt: für diese Woche erledigt.">
+      <ol className="space-y-1.5">
+        {steps.map((x, i) => (
+          <li key={x.key} className={cx('flex items-center gap-2.5 rounded-xl px-2.5 py-1.5', i === next ? 'bg-brand-50 ring-1 ring-brand-500' : 'bg-slate-50')}>
+            <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold', x.ok ? 'bg-emerald-500 text-white' : i === next ? 'bg-brand-600 text-white' : 'bg-slate-200 text-slate-600')} aria-label={x.ok ? `Schritt ${i + 1} erledigt` : `Schritt ${i + 1}`}>{x.ok ? '✓' : i + 1}</span>
+            <div className="min-w-0 flex-1">
+              <div className={cx('text-sm font-semibold', x.ok && 'text-slate-500')}>{i + 1}. {x.title}</div>
+              <div className="text-xs text-slate-500">{x.text}</div>
+            </div>
+            {x.button && <Button small variant={i === next ? 'primary' : 'secondary'} onClick={x.on}>{x.button}</Button>}
+          </li>
+        ))}
+      </ol>
+    </Card>
   );
 }
