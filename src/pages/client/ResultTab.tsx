@@ -3,6 +3,7 @@ import { ALL_PHASES, phaseConfig, experienceLabel, type PhaseId } from '../../li
 import { newId, saveClient, savePhase, todayIso } from '../../data/db';
 import { Link } from 'react-router-dom';
 import { GoalHero } from './GoalTab';
+import { PhaseDueBanner, startPlanSegment } from './planStart';
 import type { PhaseRecord } from '../../data/types';
 import { Button, Card, Field, NumInput, Row, TextInput, Warnings, Why, cx, kcal, n0, n1 } from '../../ui/kit';
 import type { TabProps } from './shared';
@@ -41,22 +42,8 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
 
   const planSeg = goal?.timeline[0];
   const planNut = goalNutrition[0];
-  const planRunning = !!(planSeg && planNut && activePhase && activePhase.phase === planNut.phaseId && Math.abs(activePhase.kcal - planNut.kcal) <= 50);
-  const startPlanPhase = async () => {
-    if (!planSeg || !planNut) return;
-    if (!window.confirm(`„${planSeg.label}“ mit ${kcal(planNut.kcal)} kcal starten?${activePhase ? ` Die laufende Phase „${phaseConfig(activePhase.phase, cfg).label}“ wird beendet.` : ''}`)) return;
-    const today = todayIso();
-    if (activePhase) await savePhase({ ...activePhase, endDate: today, endWeightKg: cur.weightKg, endBfPct: cur.bodyFatPct });
-    const m = planNut.macros;
-    const rec: PhaseRecord = {
-      id: newId(), clientId: client.id, phase: planNut.phaseId, startDate: today, updatedAt: 0,
-      startWeightKg: cur.weightKg, startBfPct: cur.bodyFatPct,
-      kcal: planNut.kcal, proteinG: Math.round(m.protein.value), fatG: Math.round(m.fat.value),
-      carbsG: 0, targetRatePct: planSeg.ratePct, adjustments: [],
-    };
-    rec.carbsG = Math.max(0, Math.round((rec.kcal - rec.proteinG * 4 - rec.fatG * 9) / 4));
-    await savePhase(rec);
-  };
+  const planRunning = !!activePhase?.planRole && !full.phaseDue;
+  const startPlanPhase = () => planSeg && planNut && startPlanSegment({ client, full, seg: planSeg, nut: planNut, cfg });
 
   return (
     <div className="space-y-4">
@@ -66,7 +53,8 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           <span className="shrink-0 text-sm font-semibold text-amber-800">Ansehen →</span>
         </Link>
       )}
-      {goal && planSeg && planNut && (
+      <PhaseDueBanner client={client} full={full} cfg={cfg} showLink />
+      {goal && planSeg && planNut && !full.phaseDue && (
         <Card className="ring-2 ring-brand-600">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -86,9 +74,10 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           </div>
           {planSeg.until && <p className="mt-2 text-sm text-slate-600">↳ {planSeg.until}</p>}
           <p className="mt-1 text-xs text-slate-500">{planNut.why}</p>
-          {!planRunning && activePhase && <p className="mt-2 text-sm text-amber-800">Aktuell läuft „{phaseConfig(activePhase.phase, cfg).label}“ mit {kcal(activePhase.kcal)} kcal. Laut Plan jetzt: {planSeg.label}.</p>}
+          {planRunning && <p className="mt-2 text-sm text-slate-600">Läuft mit {kcal(activePhase!.kcal)} kcal (inkl. Anpassungen aus den Check-ins).</p>}
+          {!planRunning && activePhase && <p className="mt-2 text-sm text-amber-800">Aktuell läuft „{phaseConfig(activePhase.phase, cfg).label}“ (manuell gestartet) mit {kcal(activePhase.kcal)} kcal. Laut Plan jetzt: {planSeg.label}.</p>}
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            {!planRunning && <Button onClick={startPlanPhase}>{activePhase ? 'Phase wechseln' : 'Diese Phase starten'}</Button>}
+            {!planRunning && <Button onClick={startPlanPhase}>{activePhase ? 'Auf Plan umstellen' : 'Plan starten'}</Button>}
             <Link to={`/klient/${client.id}/ziel`} className="text-sm font-medium text-brand-700">Ganzer Fahrplan →</Link>
           </div>
         </Card>

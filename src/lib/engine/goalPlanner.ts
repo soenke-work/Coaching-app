@@ -30,6 +30,8 @@ export interface GoalInput {
   wishes?: Wish[];
   /** vom Coach gewählte Strategie (Name), sonst Empfehlung */
   strategy?: string;
+  /** Planungszeitraum, wenn der Aufbau offen ist (Standard 52 Wochen; bei laufendem Plan die Restwochen) */
+  horizonWeeks?: number;
 }
 
 export interface GoalClient {
@@ -41,6 +43,10 @@ export interface GoalClient {
   trainingYears: number;
   /** Essstörung in der Vorgeschichte, Schwangerschaft/Stillzeit: Cut-Tempo begrenzt */
   noHardCut?: boolean;
+  /** Rolle der laufenden Plan-Phase: ein laufender Mini-Cut wird bis zur Untergrenze zu Ende geführt */
+  activeRole?: SegmentRole;
+  /** Wochen im Defizit seit dem letzten Erhalt (für Diet Breaks) */
+  weeksInDeficit?: number;
 }
 
 export type SegmentRole = 'aufbau' | 'mini_cut' | 'cut' | 'rekomp' | 'diet_break';
@@ -76,6 +82,10 @@ export interface StrategyResult {
   reached: boolean;
   chosen: boolean;
   recommended: boolean;
+  /** Phasen dieses Wegs (für „Diesen Weg starten“) */
+  timeline: PlanSegment[];
+  /** Art des Wegs (gleiche Art = nur andere Überschuss-Stufe) */
+  family: string;
 }
 
 export interface GoalPlan {
@@ -314,6 +324,7 @@ function corridor(st: Strategy, x: Ctx) {
 
 function run(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false) {
   const s = new Sim(x.c, x.bf, x.cfg, rate, x.realBf);
+  s.weeksInDeficit = x.c.weeksInDeficit ?? 0;
   const { t, maxWeek, wishes } = x;
   const { ceiling, floor } = corridor(st, x);
   const wantsBuild = x.horizon || t.muscle != null || t.gainW != null;
@@ -338,6 +349,11 @@ function run(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false) {
     if (lossDone(s, t)) s.lossHitWeek = 0;
   }
 
+  // laufender Mini-Cut: bis zur Untergrenze zu Ende führen (sonst würde der Plan nach einer Woche wieder Aufbau sagen)
+  if (x.c.activeRole === 'mini_cut' && st.kind === 'build' && s.bf > floor) {
+    s.miniCuts++;
+    s.cut('mini_cut', () => s.bf <= floor, maxWeek, wishes, undefined, aboveAlpert);
+  }
   if (st.prefix === 'cut') s.cut('cut', () => (hasLoss(t) ? lossDone(s, t) : s.bf <= floor) || allDone(s, t), maxWeek, wishes, pace, aboveAlpert);
   if (st.prefix === 'recomp') {
     const until = Math.min(maxWeek, 26);
@@ -473,7 +489,7 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   // Aufbau offen („so viel wie möglich“) → über einen Zeitraum planen (12 Monate oder die gewählte Zeit)
   const openBuild = (g.muscle != null || g.gain != null) && t.muscle == null && t.gainW == null;
   const horizon = !hasNumeric(t) || openBuild;
-  const maxWeek = asap ? (horizon ? p.horizonWeeks : p.maxWeeks) : Math.max(1, Math.round(g.weeks!));
+  const maxWeek = asap ? (horizon ? Math.max(1, Math.round(g.horizonWeeks ?? p.horizonWeeks)) : p.maxWeeks) : Math.max(1, Math.round(g.weeks!));
   const paced = !asap && !g.muscle && !g.gain;
   const x: Ctx = { c, bf, realBf: !bfEstimated, cfg, wishes, t, maxWeek, horizon, paced };
 
@@ -516,7 +532,8 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   if (horizon) {
     headline = `In ${mo(maxWeek)} Monaten realistisch: ca. ${signed(s.muscle)} kg Muskeln, Gewicht ${signed(s.weight - c.weightKg)} kg, KFA ${fmt(bf, 1)} → ${fmt(s.bf, 1)} %.`;
     if (hasLoss(t)) {
-      if (s.lossHitWeek != null) headline += ` ${goalText} nach ca. ${mo(s.lossHitWeek)} Monaten erreicht.`;
+      if (s.lossHitWeek === 0) headline += ` ${goalText}: bereits erreicht.`;
+      else if (s.lossHitWeek != null) headline += ` ${goalText} nach ca. ${mo(s.lossHitWeek)} Monaten erreicht.`;
       else { ampel = 'rot'; headline += ` ${goalText} wird im Zeitraum nicht erreicht.`; }
     }
     if (lo && hi) alternatives.push(`Je nach Veranlagung ca. ${fmt(hi.muscle, 1)}–${fmt(lo.muscle, 1)} kg Muskeln.`);
@@ -594,7 +611,8 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   const strategies: StrategyResult[] = runs.map(r => ({
     name: r.st.name, weeks: r.s.week, muscleKg: round1(r.s.muscle), endBfPct: round1(r.s.bf), fatChangeKg: round1(r.s.fatChange),
     fatGainedKg: round1(r.s.fatGained), maxBfPct: round1(r.s.maxBf), reached: reachedGoal(r.s, x),
-    chosen: r === best, recommended: r === recommended,
+    chosen: r === best, recommended: r === recommended, timeline: r.s.timeline,
+    family: r.st.kind === 'build' ? `${r.st.prefix}-${r.st.build!.phase}` : r.st.kind,
   }));
 
   return {

@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { computeAll, estimateBf } from '../compute';
+import { defaultConfig } from '../../lib/engine';
+import type { CheckInRecord, ClientRecord, PhaseRecord } from '../types';
+
+const client = (goal: ClientRecord['goal']): ClientRecord => ({
+  id: 'c1', createdAt: 0, updatedAt: 0, name: 'Test', consentDate: '2026-01-01',
+  profile: {
+    sex: 'm', birthDate: '2000-01-01', heightCm: 180, weightKg: 85, bodyFatPct: 18,
+    activityMode: 'detail', stepsPerDay: 8000, strengthSessionsPerWeek: 4, strengthMinutes: 60, trainingYears: 3,
+  } as unknown as ClientRecord['profile'],
+  goal,
+});
+const ci = (date: string, w: number, bf?: number): CheckInRecord => ({ id: date, clientId: 'c1', date, updatedAt: 0, weightKg: w, bodyFatPct: bf });
+const phase = (p: Partial<PhaseRecord>): PhaseRecord => ({
+  id: 'p1', clientId: 'c1', phase: 'harter_cut', startDate: '2026-01-05', updatedAt: 0, startWeightKg: 85, startBfPct: 18,
+  kcal: 2300, proteinG: 190, fatG: 55, carbsG: 250, targetRatePct: -1, adjustments: [], ...p,
+});
+const goal = { directions: ['muskel', 'abnehmen'] as const, mode: 'asap' as const, startedAt: '2026-01-05' };
+const today = new Date('2026-03-16');
+
+describe('Plan im Alltag: Start, KFA-Schätzung, Phasenwechsel', () => {
+  it('KFA-Schätzung aus dem Gewichtsverlauf', () => {
+    // 90 % Fett am Verlust: 85 kg/18 % → 78 kg
+    const bf = estimateBf(phase({ planFatFrac: 0.9 }), 78)!;
+    expect(bf).toBeCloseTo(((85 * 0.18 - 0.9 * 7) / 78) * 100, 5);
+  });
+
+  it('läuft der Cut noch, ist kein Wechsel fällig', () => {
+    const f = computeAll(client({ ...goal, directions: [...goal.directions] }), [ci('2026-01-12', 84.2), ci('2026-01-19', 83.4)],
+      [phase({ planRole: 'cut', planFatFrac: 0.9 })], defaultConfig, new Date('2026-01-20'));
+    expect(f.goal).toBeDefined();
+    expect(f.phaseDue).toBeUndefined();
+    expect(f.planBf?.estimated).toBe(true);
+  });
+
+  it('Abnehm-Ziel erreicht → nächster Schritt Aufbau fällig', () => {
+    const f = computeAll(client({ ...goal, directions: [...goal.directions] }), [ci('2026-03-09', 78.5), ci('2026-03-15', 78)],
+      [phase({ planRole: 'cut', planFatFrac: 0.9, phase: 'normaler_cut' })], defaultConfig, today);
+    expect(f.phaseDue?.seg?.role).toBe('aufbau');
+    expect(f.phaseDue?.reason).toMatch(/Abnehm-Ziel erreicht/);
+    // Zeitraum zählt ab Planstart: 52 − 10 Wochen
+    expect(f.goal!.totalWeeks).toBeLessThanOrEqual(43);
+  });
+
+  it('laufender Mini-Cut wird bis zur Untergrenze zu Ende geführt', () => {
+    // KFA gemessen 13,5 %: unter der Obergrenze 15 %, aber über der Untergrenze 11 % → Mini-Cut bleibt
+    const f = computeAll(client({ ...goal, directions: ['muskel'] }), [ci('2026-03-15', 84, 13.5)],
+      [phase({ phase: 'normaler_cut', planRole: 'mini_cut', startDate: '2026-03-01' })], defaultConfig, today);
+    expect(f.goal!.timeline[0].role).toBe('mini_cut');
+    expect(f.phaseDue).toBeUndefined();
+  });
+
+  it('manuell gestartete Phase löst keinen Wechsel-Vorschlag aus', () => {
+    const f = computeAll(client({ ...goal, directions: [...goal.directions] }), [ci('2026-03-15', 78)],
+      [phase({})], defaultConfig, today);
+    expect(f.phaseDue).toBeUndefined();
+  });
+});

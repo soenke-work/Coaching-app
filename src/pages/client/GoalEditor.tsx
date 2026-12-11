@@ -34,7 +34,7 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
   const g: GoalSettings = goal ?? { mode: 'asap', directions: [] };
   const dirs = new Set(g.directions ?? []);
   const up = (patch: Partial<GoalSettings>) => {
-    const n = { ...g, ...patch, strategy: undefined };
+    const n = { ...g, ...patch, strategy: undefined, startedAt: undefined };
     onChange(n.directions?.length ? n : undefined);
   };
   const toggleDir = (d: GoalDirection) => {

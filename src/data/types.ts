@@ -1,4 +1,4 @@
-import type { BfMethod, CardioEntry, Intensity, PhaseId, Sex, TrackingQuality, Wish } from '../lib/engine';
+import type { BfMethod, CardioEntry, Intensity, PhaseId, SegmentRole, Sex, TrackingQuality, Wish } from '../lib/engine';
 
 /** Gemeinsame Felder für Synchronisierung: zuletzt geändert + Löschmarker */
 export interface SyncBase {
@@ -80,6 +80,8 @@ export interface GoalSettings {
   wishes?: Wish[];
   /** vom Coach gewählter Weg (sonst Empfehlung) */
   strategy?: string;
+  /** Start des Plans (erste aus dem Plan gestartete Phase): Zeiträume zählen ab hier */
+  startedAt?: string;
   /** altes Format (vor Kombi-Zielen) */
   type?: 'muskel' | 'gewicht_zu' | 'gewicht_ab' | 'kfa';
   amountKg?: number;
@@ -142,6 +144,11 @@ export interface PhaseRecord extends SyncBase {
   targetRatePct: number;
   adjustments: Adjustment[];
   note?: string;
+  /** aus dem Ziel-Plan gestartet: Rolle im Plan (für Phasenwechsel-Vorschläge) */
+  planRole?: SegmentRole;
+  planLabel?: string;
+  /** Anteil Fett an der geplanten Gewichtsänderung (zum Schätzen des KFA ohne neue Messung) */
+  planFatFrac?: number;
 }
 
 export interface SettingsRecord extends SyncBase {

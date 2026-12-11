@@ -1,6 +1,6 @@
 import { WISHES,
   adaptiveTdee, calculateClient, ex, fmt, defaultConfig, planGoal, monthsToWeeks, weeksUntil, weekWeight, suggestAdjustment,
-  segmentNutrition, type NutritionBase, type SegmentNutrition, type GoalInput,
+  segmentNutrition, type NutritionBase, type SegmentNutrition, type GoalInput, type PlanSegment, type SegmentRole,
   type ClientInput, type EngineConfig, type ClientResult, type GoalPlan, type AdaptiveResult, type AdjustmentSuggestion,
 } from '../lib/engine';
 import type { CheckInRecord, ClientProfile, ClientRecord, GoalSettings, PhaseRecord } from './types';
@@ -69,7 +69,34 @@ export interface FullResult {
   goal?: GoalPlan;
   /** kcal/Makros je Phase des Ziel-Plans */
   goalNutrition: SegmentNutrition[];
+  /** Basis zum Berechnen von kcal/Makros für andere Wege */
+  goalBase?: NutritionBase;
+  /** Zeitraum des Ziels ist abgelaufen */
+  goalExpired?: boolean;
+  /** KFA für die Planung aus dem Gewichtsverlauf geschätzt (keine neue Messung seit Phasenstart) */
+  planBf?: { value: number; estimated: boolean };
+  /** Laufende Plan-Phase passt nicht mehr zum Plan: nächster Schritt fällig */
+  phaseDue?: PhaseDue;
 }
+
+export interface PhaseDue {
+  /** nächste Phase laut Plan; fehlt sie, ist das Ziel erreicht */
+  seg?: PlanSegment;
+  nut?: SegmentNutrition;
+  reason: string;
+}
+
+const ROLE_TEXT: Record<SegmentRole, string> = { aufbau: 'Aufbau', mini_cut: 'Mini-Cut', cut: 'Cut', rekomp: 'Rekomposition', diet_break: 'Diet Break' };
+
+/** Geschätzter KFA ohne neue Messung: Fettanteil der Gewichtsänderung laut Plan */
+export function estimateBf(phase: PhaseRecord, weightKg: number): number | undefined {
+  if (phase.planFatFrac == null || phase.startBfPct == null || phase.startWeightKg == null) return undefined;
+  const fat0 = phase.startWeightKg * phase.startBfPct / 100;
+  const fat = fat0 + phase.planFatFrac * (weightKg - phase.startWeightKg);
+  return Math.max(3, (fat / weightKg) * 100);
+}
+
+const weeksBetween = (a: string, b: string) => Math.max(0, (Date.parse(b) - Date.parse(a)) / (7 * 864e5));
 
 export function computeAll(
   client: ClientRecord, checkIns: CheckInRecord[], phases: PhaseRecord[], cfg: EngineConfig, today = new Date(),
@@ -98,16 +125,39 @@ export function computeAll(
   }
   let goal: GoalPlan | undefined;
   let goalNutrition: SegmentNutrition[] = [];
+  let goalBase: NutritionBase | undefined;
+  let goalExpired = false;
+  let planBf: FullResult['planBf'];
+  let phaseDue: PhaseDue | undefined;
   const g = client.goal ? normalizeGoal(client.goal) : undefined;
   if (g && g.directions?.length) {
+    const todayIso = today.toISOString().slice(0, 10);
+    const elapsed = g.startedAt ? weeksBetween(g.startedAt, todayIso) : 0;
     const weeks = g.mode === 'asap' ? undefined
-      : g.mode === 'datum' && g.eventDate ? weeksUntil(today.toISOString().slice(0, 10), g.eventDate) : monthsToWeeks(g.months ?? 6);
-    if (weeks == null || weeks > 0) {
+      : g.mode === 'datum' && g.eventDate ? weeksUntil(todayIso, g.eventDate) : monthsToWeeks(g.months ?? 6) - elapsed;
+    const horizonWeeks = cfg.plan.horizonWeeks - elapsed;
+    // laufende Plan-Phase: KFA ohne neue Messung aus dem Gewichtsverlauf schätzen
+    const planPhase = activePhase?.planRole ? activePhase : undefined;
+    let bfForPlan = input.bodyFatPct;
+    if (planPhase) {
+      const measuredSince = checkIns.some(c => c.bodyFatPct != null && c.date >= planPhase.startDate);
+      const est = measuredSince ? undefined : estimateBf(planPhase, input.weightKg);
+      if (est != null) bfForPlan = est;
+      if (bfForPlan != null) planBf = { value: bfForPlan, estimated: est != null };
+    }
+    const deficitRole = planPhase && (planPhase.planRole === 'cut' || planPhase.planRole === 'mini_cut');
+    if (weeks == null || weeks > 0.5) {
       goal = planGoal({
-        sex: input.sex, age: result.age, heightCm: input.heightCm, weightKg: input.weightKg, bodyFatPct: input.bodyFatPct,
+        sex: input.sex, age: result.age, heightCm: input.heightCm, weightKg: input.weightKg, bodyFatPct: bfForPlan,
         trainingYears: input.trainingYears,
         noHardCut: !!(client.profile.eatingDisorderHistory || client.profile.pregnantOrBreastfeeding),
-      }, toGoalInput(g, weeks), cfg);
+        activeRole: planPhase?.planRole,
+        weeksInDeficit: deficitRole ? Math.floor(weeksBetween(planPhase!.startDate, todayIso)) : 0,
+      }, { ...toGoalInput(g, weeks), horizonWeeks: Math.max(1, horizonWeeks) }, cfg);
+      // offener Zeitraum (12 Monate) seit Planstart abgelaufen
+      if (goal.horizon && g.mode === 'asap' && horizonWeeks <= 0.5) { goal = undefined; goalExpired = true; }
+    }
+    if (goal) {
       const base: NutritionBase = {
         tdee: result.tdee.value, startWeightKg: input.weightKg, sex: input.sex, heightCm: input.heightCm, bfKnown: !goal.bfEstimated,
         strengthKcalPerSession: result.tdeeDetail.strengthKcalPerSession,
@@ -115,9 +165,29 @@ export function computeAll(
         mealsPerDay: input.mealsPerDay,
       };
       goalNutrition = goal.timeline.map(seg => segmentNutrition(seg, base, cfg));
+      goalBase = base;
+      // Phasenwechsel fällig? Nur für Phasen, die aus dem Plan gestartet wurden
+      if (planPhase) {
+        const seg = goal.timeline[0], nut = goalNutrition[0];
+        const bfTxt = planBf ? `KFA ${planBf.estimated ? 'geschätzt ' : ''}${fmt(planBf.value, 1)} %` : '';
+        if (!seg || !nut) phaseDue = { reason: `Ziel erreicht (${fmt(input.weightKg, 1)} kg${bfTxt ? `, ${bfTxt}` : ''}).` };
+        else if (nut.phaseId !== planPhase.phase) {
+          const why = seg.role !== planPhase.planRole
+            ? planPhase.planRole === 'aufbau' && seg.role === 'mini_cut' ? `KFA-Obergrenze erreicht (${bfTxt})`
+              : planPhase.planRole === 'mini_cut' ? `Mini-Cut fertig (${bfTxt})`
+                : planPhase.planRole === 'cut' ? `Abnehm-Ziel erreicht (${bfTxt || `${fmt(input.weightKg, 1)} kg`})`
+                  : seg.role === 'diet_break' ? `${cfg.plan.dietBreak.afterWeeks} Wochen Defizit: Diet Break (Wunsch)`
+                    : `${ROLE_TEXT[planPhase.planRole!]} abgeschlossen`
+            : `Tempo passt sich an (${bfTxt || 'aktueller Stand'})`;
+          phaseDue = { seg, nut, reason: why };
+        }
+      }
     }
+    else if (!goalExpired) goalExpired = true;
   }
-  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition };
+  // fälliger Phasenwechsel ersetzt die kcal-Anpassung der alten Phase
+  if (phaseDue) suggestion = null;
+  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition, goalBase, goalExpired, planBf, phaseDue };
 }
 
 /** Altes Zielformat in das neue übersetzen */

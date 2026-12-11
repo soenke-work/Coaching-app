@@ -2,7 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { CartesianGrid, ComposedChart, Legend, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { saveClient } from '../../data/db';
 import { fmtDate, normalizeGoal } from '../../data/compute';
-import { WEEKS_PER_MONTH, type GoalPlan, type PlanSegment, type SegmentNutrition } from '../../lib/engine';
+import { WEEKS_PER_MONTH, segmentNutrition, type EngineConfig, type GoalPlan, type PlanSegment, type SegmentNutrition, type StrategyResult } from '../../lib/engine';
+import type { FullResult } from '../../data/compute';
+import type { ClientRecord } from '../../data/types';
+import { PhaseDueBanner, startPlanSegment } from './planStart';
 import type { GoalSettings } from '../../data/types';
 import { AmpelBadge, Button, Card, Empty, Warnings, cx, kcal, n0, n1 } from '../../ui/kit';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
@@ -164,34 +167,128 @@ function Roadmap({ plan, nutrition }: { plan: GoalPlan; nutrition: SegmentNutrit
   );
 }
 
-export default function GoalTab({ client, full }: TabProps) {
+/** Vergleich eines Wegs mit dem Hauptweg in Worten */
+function diffText(s: StrategyResult, top: StrategyResult) {
+  const bits: string[] = [];
+  const dw = s.weeks - top.weeks;
+  if (Math.abs(dw) >= 2) bits.push(`${dw > 0 ? '+' : '−'}${n0(Math.abs(dw))} Wochen`);
+  const dm = s.muscleKg - top.muscleKg;
+  if (Math.abs(dm) >= 0.2) bits.push(`${dm > 0 ? '+' : '−'}${n1(Math.abs(dm))} kg Muskeln`);
+  const df = s.fatGainedKg - top.fatGainedKg;
+  if (Math.abs(df) >= 0.5) bits.push(`${df > 0 ? '+' : '−'}${n1(Math.abs(df))} kg Fett zwischendurch`);
+  const db = s.maxBfPct - top.maxBfPct;
+  if (Math.abs(db) >= 0.5) bits.push(`KFA max ${db > 0 ? '+' : '−'}${n1(Math.abs(db))} %-Pkt.`);
+  return bits.length ? bits.join(' · ') : 'praktisch gleich';
+}
+
+function OptionCard({ s, top, rank, client, full, cfg, running }: {
+  s: StrategyResult; top?: StrategyResult; rank: number; client: ClientRecord; full: FullResult; cfg: EngineConfig; running: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const base = full.goalBase;
+  const nuts = base ? s.timeline.map(seg => segmentNutrition(seg, base, cfg)) : [];
+  const first = s.timeline[0], nut0 = nuts[0];
+  const isTop = !top;
+  return (
+    <div className={cx('rounded-xl p-3 ring-1', isTop ? 'bg-brand-50 ring-2 ring-brand-600' : 'bg-card ring-slate-200')}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-slate-500">{isTop ? (s.recommended ? '★ Empfehlung' : 'Dein gewählter Weg') : `${rank}. ${s.recommended ? '★ Empfehlung' : 'Option'}`}</div>
+          <div className="font-semibold">{s.name}</div>
+          <div className="tabular text-xs text-slate-600">
+            {months(s.weeks)} Monate · Muskeln {signed(s.muscleKg)} kg · KFA max {n1(s.maxBfPct)} % · Ende {n1(s.endBfPct)} %{s.fatGainedKg >= 0.5 ? ` · zwischendurch +${n1(s.fatGainedKg)} kg Fett` : ''}
+          </div>
+          {top && <div className="text-xs text-slate-500">ggü. oben: {diffText(s, top)}</div>}
+          {!s.reached && <div className="text-xs font-medium text-red-700">Ziel wird damit nicht erreicht</div>}
+        </div>
+        {running && <span className="shrink-0 rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-on-brand">läuft</span>}
+      </div>
+      {first && nut0 && (
+        <div className="mt-2 text-sm">Start: <b>{first.label}</b> · {kcal(nut0.kcal)} kcal · P {n0(nut0.macros.protein.value)} / F {n0(nut0.macros.fat.value)} / KH {n0(nut0.macros.carbs.value)} g</div>
+      )}
+      {open && (
+        <ol className="mt-2 space-y-0.5 text-xs text-slate-600">
+          {s.timeline.map((seg, i) => (
+            <li key={i}><span className={cx('mr-1.5 inline-block size-2 rounded-full', segColor(seg))} />{seg.label} · {seg.weeks} W · {nuts[i] ? `${kcal(nuts[i].kcal)} kcal · ` : ''}{n1(seg.startWeight)} → {n1(seg.endWeight)} kg · KFA {n1(seg.endBf)} %</li>
+          ))}
+        </ol>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {!running && first && nut0 && (
+          <Button small variant={isTop ? 'primary' : 'secondary'} onClick={() => startPlanSegment({ client, full, seg: first, nut: nut0, strategy: s.name, cfg })}>
+            {isTop ? (full.activePhase ? 'Diesen Plan starten (ersetzt laufende Phase)' : 'Diesen Plan starten') : 'Diesen Weg starten'}
+          </Button>
+        )}
+        <Button small variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Phasen ausblenden' : `Alle ${s.timeline.length} Phasen`}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Empfohlener Plan + gerankte Alternativen, jeweils direkt startbar */
+function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: ClientRecord; full: FullResult; cfg: EngineConfig }) {
+  const [all, setAll] = useState(false);
+  const top = plan.strategies.find(s => s.chosen) ?? plan.strategies[0];
+  const rest = plan.strategies.filter(s => s !== top);
+  const ranked = [...rest.filter(s => s.reached), ...rest.filter(s => !s.reached)];
+  // echte Alternativen: je Art der beste Weg (andere Überschuss-Stufen derselben Art sind nur Optionen)
+  const seen = new Set([top.family]);
+  const alts: StrategyResult[] = [];
+  for (const r of ranked) if (alts.length < 3 && !seen.has(r.family)) { seen.add(r.family); alts.push(r); }
+  const more = ranked.filter(r => !alts.includes(r));
+  const runningPlan = !!full.activePhase?.planRole && !full.phaseDue;
+  const g = client.goal ? normalizeGoal(client.goal) : undefined;
+  const opt = (s: StrategyResult, i: number) => (
+    <OptionCard key={s.name} s={s} top={top} rank={i + 2} client={client} full={full} cfg={cfg} running={false} />
+  );
+  return (
+    <Card title="Plan starten" action={plan.overridden && <Button small variant="ghost" onClick={() => client.goal && saveClient({ ...client, goal: { ...normalizeGoal(client.goal), strategy: undefined } })}>Zur Empfehlung</Button>}>
+      <OptionCard s={top} rank={1} client={client} full={full} cfg={cfg} running={runningPlan} />
+      {runningPlan && g?.startedAt && <p className="mt-2 text-xs text-slate-500">Plan läuft seit {fmtDate(g.startedAt)}. Die Check-ins steuern kcal nach; ist der nächste Schritt fällig, erscheint hier und im Ergebnis-Tab ein Hinweis.</p>}
+      {alts.length > 0 && (
+        <>
+          <h3 className="mt-4 mb-2 text-sm font-semibold">Beste Alternativen <span className="font-normal text-slate-500">(andere Herangehensweise)</span></h3>
+          <div className="space-y-2">{alts.map(opt)}</div>
+        </>
+      )}
+      {more.length > 0 && (
+        <>
+          <Button small variant="ghost" className="mt-3" onClick={() => setAll(!all)}>{all ? 'Weitere Optionen ausblenden' : `Weitere Optionen (${more.length}, z. B. andere Überschuss-Stufen)`}</Button>
+          {all && <div className="mt-2 space-y-2">{more.map((s, i) => opt(s, i + alts.length))}</div>}
+        </>
+      )}
+      <p className="mt-3 text-xs text-slate-500">Gerankt nach Tempo, Muskeln und Fett (mit deinen Wünschen). Ein Weg startet mit seiner ersten Phase; die weiteren Phasen schlägt die App vor, wenn sie fällig sind.</p>
+    </Card>
+  );
+}
+
+export default function GoalTab({ client, full, cfg }: TabProps) {
   const plan = full.goal;
   const [editing, setEditing] = useState(!client.goal);
-  const [allStrats, setAllStrats] = useState(false);
   const editor = <GoalEditor goal={client.goal ? normalizeGoal(client.goal) : undefined} sex={client.profile.sex} onChange={g => saveClient({ ...client, goal: g })} />;
-  const choose = (name?: string) => client.goal && saveClient({ ...client, goal: { ...normalizeGoal(client.goal), strategy: name } });
 
   if (!plan) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
         <Card title="Ziel festlegen">{editor}</Card>
-        {client.goal && <Empty>Für diese Eingabe ist noch kein Plan möglich: Ziel oder Zeitraum ergänzen.</Empty>}
+        {client.goal && <Empty>{full.goalExpired ? 'Der Zeitraum des Ziels ist abgelaufen: Ziel neu festlegen.' : 'Für diese Eingabe ist noch kein Plan möglich: Ziel oder Zeitraum ergänzen.'}</Empty>}
       </div>
     );
   }
-  const strats = allStrats ? plan.strategies : plan.strategies.filter((s, i) => i < 5 || s.chosen);
 
   return (
     <div className="space-y-5">
       <GoalHero plan={plan} goal={client.goal}
         action={<Button small variant={editing ? 'primary' : 'secondary'} onClick={() => setEditing(!editing)}>{editing ? 'Fertig' : '✏️ Ziel ändern'}</Button>} />
       {editing && <Card title="Ziel festlegen">{editor}</Card>}
+      <PhaseDueBanner client={client} full={full} cfg={cfg} />
       <Warnings items={plan.warnings.map(text => ({ level: 'warnung' as const, text }))} />
+      <PlanChooser plan={plan} client={client} full={full} cfg={cfg} />
 
       <Card title="Fahrplan">
         <Timeline plan={plan} compact />
         <div className="mt-4"><Roadmap plan={plan} nutrition={full.goalNutrition} /></div>
-        <p className="mt-3 text-xs text-slate-500">kcal und Makros sind Startwerte je Phase. Die Phase „Jetzt“ startest du im Ergebnis-Tab, dort wird sie dann über die Check-ins nachgesteuert.</p>
+        <p className="mt-3 text-xs text-slate-500">kcal und Makros sind Startwerte je Phase; die laufende Phase wird über die Check-ins nachgesteuert.</p>
       </Card>
 
       <Card title="Prognose-Verlauf">
@@ -199,31 +296,10 @@ export default function GoalTab({ client, full }: TabProps) {
         <p className="mt-2 text-xs text-slate-500">Hintergrundfarbe = Phase. Modellrechnung, keine Garantie: die echten Werte kommen über die Check-ins.</p>
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
+      <div className="[&>*]:min-w-0">
         <Card title="Warum dieser Weg">
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">{plan.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
           {plan.alternatives.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-500">{plan.alternatives.map((a, i) => <li key={i}>{a}</li>)}</ul>}
-        </Card>
-        <Card title="Verglichene Wege" action={plan.overridden && <Button small variant="ghost" onClick={() => choose(undefined)}>Zur Empfehlung</Button>}>
-          <div className="overflow-x-auto">
-            <table className="tabular w-full text-sm">
-              <thead><tr className="text-left text-xs text-slate-500"><th className="py-1.5">Weg</th><th>Dauer</th><th>Muskeln</th><th>KFA max</th><th>Fett auf/ab</th><th /></tr></thead>
-              <tbody>
-                {strats.map(s => (
-                  <tr key={s.name} className={cx('border-t border-slate-100', s.chosen && 'font-semibold text-brand-700')}>
-                    <td className="py-2">{s.recommended ? '★ ' : ''}{s.name}</td>
-                    <td className="py-2">{months(s.weeks)} M{!s.reached && ' ✗'}</td>
-                    <td className="py-2">{signed(s.muscleKg)} kg</td>
-                    <td className="py-2">{n1(s.maxBfPct)} %</td>
-                    <td className="py-2">+{n1(s.fatGainedKg)} / {signed(s.fatChangeKg)}</td>
-                    <td className="py-2">{s.chosen ? <span className="text-xs">gewählt</span> : <Button small variant="ghost" onClick={() => choose(s.name)}>Wählen</Button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">★ = Empfehlung. „Fett auf/ab“: zwischendurch aufgebaut / Änderung am Ende.{plan.strategies.some(s => !s.reached) && ' ✗ = Ziel nicht erreicht.'}</p>
-          {plan.strategies.length > strats.length && <Button small variant="ghost" onClick={() => setAllStrats(true)}>Alle {plan.strategies.length} Wege zeigen</Button>}
         </Card>
       </div>
     </div>

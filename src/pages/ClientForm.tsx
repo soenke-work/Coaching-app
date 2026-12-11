@@ -90,7 +90,8 @@ export default function ClientForm() {
       name: name.trim(), consentDate, profile: p as ClientProfile, goal, notes: existing?.notes,
     };
     await saveClient(rec);
-    nav(`/klient/${rec.id}`, { replace: true });
+    // neuer Klient mit Ziel: direkt zum Ziel-Planer, dort Plan auswählen und starten
+    nav(`/klient/${rec.id}${!existing && goal?.directions?.length ? '/ziel' : ''}`, { replace: true });
   };
 
   const navy = (() => {

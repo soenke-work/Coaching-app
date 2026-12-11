@@ -19,11 +19,14 @@ export default function ClientList() {
       const allPhases = (await db.phases.where('clientId').equals(c.id).toArray()).filter(p => !p.deletedAt);
       const phases = allPhases.filter(p => !p.endDate);
       let adjust: number | undefined;
+      let due: string | undefined;
       try {
-        const s = computeAll(c, cis, allPhases, cfg).suggestion;
+        const full = computeAll(c, cis, allPhases, cfg);
+        const s = full.suggestion;
         if (s && s.kcalChange !== 0) adjust = s.kcalChange;
+        if (full.phaseDue) due = full.phaseDue.seg ? full.phaseDue.seg.label : 'Ziel erreicht';
       } catch { /* unvollständiges Profil */ }
-      out.push({ c, last, phase: phases[0], adjust });
+      out.push({ c, last, phase: phases[0], adjust, due });
     }
     return out.sort((a, b) => a.c.name.localeCompare(b.c.name, 'de'));
   }, [cfg]);
@@ -44,7 +47,7 @@ export default function ClientList() {
         </Empty>
       )}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {filtered.map(({ c, last, phase, adjust }) => {
+        {filtered.map(({ c, last, phase, adjust, due }) => {
           const since = last ? daysBetween(last.date, today) : undefined;
           const overdue = since != null && since > 8;
           return (
@@ -58,6 +61,7 @@ export default function ClientList() {
                   {last ? <span className={cx(overdue && 'font-medium text-amber-700')}>Letzter Check-in: {fmtDate(last.date)}{overdue && ` (vor ${Math.round(since!)} Tagen)`}</span> : 'Noch kein Check-in'}
                 </div>
                 {adjust != null && <div className="mt-2 inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">⚡ Anpassung empfohlen: {adjust > 0 ? '+' : ''}{adjust} kcal</div>}
+                {due && <div className="mt-2 ml-1 inline-flex rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800 ring-1 ring-sky-200">➡️ {due === 'Ziel erreicht' ? 'Ziel erreicht' : `Nächste Phase fällig: ${due}`}</div>}
                 {!c.consentDate && <div className="mt-1 text-xs font-medium text-red-600">Einwilligung fehlt</div>}
               </Link>
             </li>
