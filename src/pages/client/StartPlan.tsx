@@ -54,7 +54,7 @@ export function StartPlanCard({ client, full, cfg, checkIns, workouts }: Pick<Ta
 
   const make = async () => {
     const { generateStartPlanPdf, startPlanFileName } = await import('../../lib/startPlanPdf');
-    const bytes = await generateStartPlanPdf(content!, { coachName: settings?.coachName, today });
+    const bytes = await generateStartPlanPdf(content!, { coachName: settings?.coachName, today, logo: settings?.logoDataUrl });
     return { bytes, fileName: startPlanFileName(client.name), title: 'Start-Fahrplan' };
   };
   const onShared = async () => {

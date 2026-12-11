@@ -46,7 +46,7 @@ export function IntakeButtons() {
       <PdfShareButton key={settings?.coachName ?? ''} auto small variant="secondary" className="inline-flex flex-col gap-2" label="📄 Fragebogen senden"
         make={async () => {
           const { generateIntakePdf } = await import('../lib/intake');
-          return { bytes: await generateIntakePdf({ coachName: settings?.coachName }), fileName: 'Fragebogen.pdf', title: 'Fragebogen' };
+          return { bytes: await generateIntakePdf({ coachName: settings?.coachName, logo: settings?.logoDataUrl }), fileName: 'Fragebogen.pdf', title: 'Fragebogen' };
         }} />
       <Button variant="secondary" small disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Liest …' : '📥 Ausgefüllte PDF einlesen'}</Button>
       <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />

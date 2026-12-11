@@ -3,6 +3,7 @@
  * Bewusst ohne Formeln, Grundumsatz/Gesamtumsatz, Erhaltungskalorien und Prognose-Kurven.
  */
 import type { GoalPlan, PlanSegment } from './engine';
+import type { IconKind } from './pdfKit';
 
 export interface StartPlanPhase { role: PlanSegment['role']; name: string; text: string; from: string; to: string; weeks: number; now: boolean }
 export interface StartPlanRow { label: string; value: string; sub?: string }
@@ -16,13 +17,17 @@ export interface StartPlanContent {
   totalWeeks?: number;
   phases: StartPlanPhase[];
   /** Ablauf-Punkte (Teil 1) */
-  howTo: { title: string; text: string }[];
+  howTo: { icon: IconKind; title: string; text: string }[];
   firstCheckIn: string;
   phaseName: string;
   /** Ziele bis zum ersten Check-in (Teil 2) */
   targets: StartPlanRow[];
   /** Grundregeln */
-  basics: string[];
+  basics: { icon: IconKind; text: string }[];
+  /** Makros für die Verteilung */
+  macros: { kcal: number; proteinG: number; fatG: number; carbsG: number; meals?: number };
+  /** Schritt-Ziel je Woche bis zum Endziel (nur bei Steigerung) */
+  stepRamp?: number[];
   note?: string;
 }
 
@@ -71,13 +76,13 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
     from: addDays(x.today, Math.round(t.startWeek * 7)), to: addDays(x.today, Math.round((t.startWeek + t.weeks) * 7)), weeks: t.weeks, now: i === 0,
   }));
   const day = WD[new Date(x.checkInDate + 'T00:00:00Z').getUTCDay()];
-  const howTo = [
-    { title: 'Jede Woche Check-in', text: `Dein Check-in-Tag ist der ${day}. Du bekommst von mir jede Woche einen Wochen-Bogen als PDF. Darin stehen deine Ziele, und du trägst jeden Tag kurz deine Werte ein. Am ${day} schickst du ihn mir ausgefüllt zurück.` },
-    { title: 'Jeden Morgen wiegen', text: 'Nach dem Aufstehen und der Toilette, vor dem Essen und Trinken, immer mit derselben Waage. Einzelne Tage schwanken um 1–2 kg (Wasser, Salz' + (x.cycle ? ', Zyklus' : '') + '). Das ist normal: Es zählt der Wochenschnitt.' },
-    { title: 'Essen tracken', text: 'Alles, was du isst und trinkst, mit einer Tracking-App erfassen, auch Öl, Soßen, Snacks und Getränke. Je genauer, desto besser kann ich deinen Plan anpassen.' },
-    { title: 'Training', text: x.hevy ? `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Deine Trainings trägst du in Hevy ein, so sehe ich, wo du stärker wirst.` : `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Im Wochen-Bogen hakst du deine Trainings ab und trägst Gewichte und Wiederholungen ein.` },
-    { title: 'Alle 4 Wochen messen', text: 'Bauch, Hüfte und weitere Umfänge. Im Wochen-Bogen steht, wann es so weit ist. Die Maße zeigen Fortschritt oft früher als die Waage.' },
-    { title: 'Ich passe an', text: 'Alle Werte sind Startwerte. Anhand deiner Check-ins passe ich Kalorien und Schritte an, du musst nichts selbst rechnen. Alle 12 Wochen bekommst du einen Bericht über deine Fortschritte.' },
+  const howTo: StartPlanContent['howTo'] = [
+    { icon: 'kalender', title: 'Jede Woche Check-in', text: `Dein Check-in-Tag ist der ${day}. Du bekommst von mir jede Woche einen Wochen-Bogen als PDF. Darin stehen deine Ziele, und du trägst jeden Tag kurz deine Werte ein. Am ${day} schickst du ihn mir ausgefüllt zurück.` },
+    { icon: 'waage', title: 'Jeden Morgen wiegen', text: 'Nach dem Aufstehen und der Toilette, vor dem Essen und Trinken, immer mit derselben Waage. Einzelne Tage schwanken um 1–2 kg (Wasser, Salz' + (x.cycle ? ', Zyklus' : '') + '). Das ist normal: Es zählt der Wochenschnitt.' },
+    { icon: 'teller', title: 'Essen tracken', text: 'Alles, was du isst und trinkst, mit einer Tracking-App erfassen, auch Öl, Soßen, Snacks und Getränke. Je genauer, desto besser kann ich deinen Plan anpassen.' },
+    { icon: 'hantel', title: 'Training', text: x.hevy ? `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Deine Trainings trägst du in Hevy ein, so sehe ich, wo du stärker wirst.` : `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Im Wochen-Bogen hakst du deine Trainings ab und trägst Gewichte und Wiederholungen ein.` },
+    { icon: 'massband', title: 'Alle 4 Wochen messen', text: 'Bauch, Hüfte und weitere Umfänge. Im Wochen-Bogen steht, wann es so weit ist. Die Maße zeigen Fortschritt oft früher als die Waage.' },
+    { icon: 'anpassen', title: 'Ich passe an', text: 'Alle Werte sind Startwerte. Anhand deiner Check-ins passe ich Kalorien und Schritte an, du musst nichts selbst rechnen. Alle 12 Wochen bekommst du einen Bericht über deine Fortschritte.' },
   ];
   const kgWeek = f.ratePct / 100 * f.weightKg;
   const tempo = Math.abs(kgWeek) < 0.05 ? 'Gewicht ungefähr halten' : `ca. ${kgWeek > 0 ? '+' : '−'}${dec(Math.abs(kgWeek))} kg pro Woche`;
@@ -90,15 +95,19 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
     ...(x.sessions ? [{ label: 'Krafttraining', value: `${x.sessions}× pro Woche` }] : []),
     { label: 'Gewicht', value: tempo, sub: 'im Wochenschnitt, nicht an einzelnen Tagen' },
   ];
-  const basics = [
-    ...(f.fiberG ? [`Ballaststoffe: mind. ${int(f.fiberG)} g pro Tag (Gemüse, Obst, Vollkorn, Hülsenfrüchte). Sie machen satt.`] : []),
-    ...(f.waterL ? [f.waterL[1] - f.waterL[0] >= 0.1 ? `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag, an Trainingstagen ca. ${dec(f.waterL[1])} Liter.` : `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag.`] : []),
-    'Schlaf: möglichst 7–9 Stunden. Wenig Schlaf macht hungrig und bremst den Fortschritt.',
-    'Ein Ausrutscher ist kein Problem: einfach eintragen und am nächsten Tag normal weitermachen.',
+  const basics: StartPlanContent['basics'] = [
+    ...(f.fiberG ? [{ icon: 'blatt' as const, text: `Ballaststoffe: mind. ${int(f.fiberG)} g pro Tag (Gemüse, Obst, Vollkorn, Hülsenfrüchte). Sie machen satt.` }] : []),
+    ...(f.waterL ? [{ icon: 'tropfen' as const, text: f.waterL[1] - f.waterL[0] >= 0.1 ? `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag, an Trainingstagen ca. ${dec(f.waterL[1])} Liter.` : `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag.` }] : []),
+    { icon: 'mond', text: 'Schlaf: möglichst 7–9 Stunden. Wenig Schlaf macht hungrig und bremst den Fortschritt.' },
+    { icon: 'herz', text: 'Ein Ausrutscher ist kein Problem: einfach eintragen und am nächsten Tag normal weitermachen.' },
   ];
+  const stepRamp: number[] = [];
+  for (let s = x.steps.first; x.steps.first < x.steps.goal && stepRamp.length < 12; s += 1000) { stepRamp.push(Math.min(s, x.steps.goal)); if (s >= x.steps.goal) break; }
   return {
     clientName: x.clientName, goalText: x.goalText,
     endDate: x.plan ? addDays(x.today, Math.round(x.plan.totalWeeks * 7)) : undefined, totalWeeks: x.plan?.totalWeeks,
     phases, howTo, firstCheckIn: x.checkInDate, phaseName: phaseForClient(f.role, f.label).name, targets, basics, note: x.note?.trim() || undefined,
+    macros: { kcal: f.kcal, proteinG: f.proteinG, fatG: f.fatG, carbsG: f.carbsG, meals: f.meals },
+    stepRamp: stepRamp.length > 1 ? stepRamp : undefined,
   };
 }

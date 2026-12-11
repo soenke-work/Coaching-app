@@ -129,7 +129,7 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
   const make = async () => {
     const { generateCheckInPdf, checkInFileName } = await import('../../lib/checkinPdf');
     const bytes = await generateCheckInPdf({
-      coachName: settings?.coachName, clientId: client.id, clientName: client.name, checkInDate: date, note, cycle: client.profile.sex === 'f' && client.profile.cycleTracking,
+      coachName: settings?.coachName, logo: settings?.logoDataUrl, clientId: client.id, clientName: client.name, checkInDate: date, note, cycle: client.profile.sex === 'f' && client.profile.cycleTracking,
       goals: p ? {
         phaseLabel: p.planLabel ?? phaseConfig(p.phase, cfg).label, kcal: p.kcal, proteinG: p.proteinG, fatG: p.fatG, carbsG: p.carbsG,
         steps, sessions, ratePct: p.targetRatePct, weightKg: full.cur.weightKg,

@@ -27,6 +27,7 @@ export interface WeekGoals {
 
 export interface WeekSheetInput {
   coachName?: string;
+  logo?: string;
   clientId: string;
   clientName: string;
   /** Tag des nächsten Check-ins; die Tabelle umfasst die 7 Tage bis einschließlich diesem Tag */
@@ -73,22 +74,24 @@ function sheetSections(x: WeekSheetInput): Section[] {
   const out: Section[] = [];
   const g = x.goals;
   if (g) {
-    const pairs: [string, string][] = [
-      ['Kalorien pro Tag', `${n(r10(g.kcal))} kcal`],
-      ['Protein', `${n(g.proteinG)} g`],
-      ['Fett', `${n(g.fatG)} g`],
-      ['Kohlenhydrate', `${n(g.carbsG)} g`],
+    const tiles: Extract<Section['rows'][number][number], { kind: 'tiles' }>['tiles'] = [
+      { icon: 'flamme', label: 'Kalorien pro Tag', value: `${n(r10(g.kcal))} kcal` },
     ];
-    if (g.steps) pairs.push(['Schritte pro Tag', `mind. ${n(g.steps)}`]);
-    if (g.sessions) pairs.push(['Krafttraining', `${n(g.sessions)}x pro Woche`]);
+    if (g.steps) tiles.push({ icon: 'schritte', label: 'Schritte pro Tag', value: `mind. ${n(g.steps)}` });
+    if (g.sessions) tiles.push({ icon: 'hantel', label: 'Krafttraining', value: `${n(g.sessions)}x pro Woche` });
+    tiles.push(
+      { label: 'Protein', value: `${n(g.proteinG)} g`, accent: 'protein' },
+      { label: 'Fett', value: `${n(g.fatG)} g`, accent: 'fat' },
+      { label: 'Kohlenhydrate', value: `${n(g.carbsG)} g`, accent: 'carbs' },
+    );
     if (g.weightKg) {
       const kg = g.weightKg * g.ratePct / 100;
-      pairs.push(['Gewicht Ziel-Tempo', `${signed(g.ratePct, 1)} % (${signed(kg, 1)} kg)/Woche`]);
-      pairs.push(['Ø Gewicht nächste Woche', `ca. ${n(g.weightKg + kg, 1)} kg`]);
-    } else pairs.push(['Gewicht Ziel-Tempo', `${signed(g.ratePct, 1)} % pro Woche`]);
+      tiles.push({ icon: 'trend', label: 'Gewicht Ziel-Tempo', value: `${signed(kg, 1)} kg/Woche`, sub: `${signed(g.ratePct, 1)} % pro Woche` });
+      tiles.push({ icon: 'waage', label: 'Ø Gewicht nächste Woche', value: `ca. ${n(g.weightKg + kg, 1)} kg`, sub: 'Wochenschnitt' });
+    } else tiles.push({ icon: 'trend', label: 'Gewicht Ziel-Tempo', value: `${signed(g.ratePct, 1)} % pro Woche` });
     const rows: Section['rows'] = [
       [{ kind: 'note', text: `Phase: ${g.phaseLabel}` }],
-      [{ kind: 'info', pairs }],
+      [{ kind: 'tiles', tiles }],
     ];
     if (x.note?.trim()) rows.push([{ kind: 'note', text: 'Von mir für dich:' }], [{ kind: 'para', text: x.note.trim() }]);
     rows.push([{ kind: 'para', text: 'Das Gewicht schwankt von Tag zu Tag um 1 bis 2 kg (Wasser, Salz, Kohlenhydrate, Zyklus). Entscheidend ist der Wochenschnitt, nicht der einzelne Tag.' }]);
@@ -158,6 +161,7 @@ export function generateCheckInPdf(x: WeekSheetInput): Promise<Uint8Array> {
   if (x.goals) kw.push(`kcal:${Math.round(x.goals.kcal)}`, `protein:${Math.round(x.goals.proteinG)}`);
   return buildFormPdf({
     coachName: x.coachName,
+    logo: x.logo,
     title: `Wochen-Check-in ${x.clientName.trim()}`.trim(),
     subject: `Coaching-Wochen-Check-in v${CHECKIN_VERSION}`,
     keywords: kw,

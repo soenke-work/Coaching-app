@@ -52,7 +52,7 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
   const make = async () => {
     const { generateReportPdf } = await import('../../lib/reportPdf');
     const content = mode === 'quartal' ? quarterReport(ctx, q!, withTraining) : progressReport(ctx, mode, withTraining);
-    const bytes = await generateReportPdf(content, { coachName: settings?.coachName, clientName: client.name, note });
+    const bytes = await generateReportPdf(content, { coachName: settings?.coachName, clientName: client.name, note, logo: settings?.logoDataUrl });
     const safe = client.name.trim().replace(/[^\p{L}\p{N}]+/gu, '-') || 'Klient';
     const suffix = mode === 'quartal' ? `Q${q!.n}` : content.to;
     return { bytes, fileName: `${title}_${safe}_${suffix}.pdf`, title };

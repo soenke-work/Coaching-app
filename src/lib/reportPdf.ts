@@ -5,8 +5,9 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { pdfSafe, wrap } from './pdfForm';
 import type { ReportContent } from './reports';
+import { C, badge, drawLogo, embedLogo, progress, roundRect, tile, type IconKind } from './pdfKit';
 
-export interface ReportMeta { coachName?: string; clientName: string; note?: string }
+export interface ReportMeta { coachName?: string; clientName: string; note?: string; logo?: string }
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 42;
@@ -29,6 +30,7 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
   pdf.setKeywords(['coaching-bericht-v2']);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const logo = await embedLogo(pdf, meta.logo);
   const W = A4.w - 2 * M;
   let page: PDFPage = pdf.addPage([A4.w, A4.h]);
   let y = A4.h - M;
@@ -44,20 +46,17 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
   const para = (s: string, size = 9.5, color = INK, indent = 0) => {
     for (const l of wrap(pdfSafe(s), font, size, W - indent)) { need(size + 5); text(l, M + indent, y - size, size, font, color); y -= size + 4; }
   };
-  /** Häkchen als Linien (WinAnsi kennt kein ✓) */
-  const check = (cx: number, cy: number, s = 7) => {
-    page.drawLine({ start: { x: cx, y: cy + s * 0.45 }, end: { x: cx + s * 0.38, y: cy }, thickness: 1.6, color: BRAND });
-    page.drawLine({ start: { x: cx + s * 0.38, y: cy }, end: { x: cx + s, y: cy + s }, thickness: 1.6, color: BRAND });
-  };
-  const bullet = (s: string) => {
-    const lines = wrap(pdfSafe(s), font, 10.5, W - 18);
-    need(lines.length * 15 + 2);
-    page.drawCircle({ x: M + 5, y: y - 6.5, size: 2, color: BRAND });
-    lines.forEach((l, i) => text(l, M + 16, y - 10 - i * 15, 10.5, font, INK));
-    y -= lines.length * 15 + 3;
+  const bullet = (s: string, ic?: IconKind) => {
+    const lines = wrap(pdfSafe(s), font, 10.5, W - (ic ? 28 : 18));
+    need(lines.length * 15 + (ic ? 8 : 2));
+    if (ic) badge(page, ic, M + 9, y - 7, 9);
+    else page.drawCircle({ x: M + 5, y: y - 6.5, size: 2, color: BRAND });
+    lines.forEach((l, i) => text(l, M + (ic ? 26 : 16), y - 10 - i * 15, 10.5, font, INK));
+    y -= lines.length * 15 + (ic ? 8 : 3);
   };
 
   // Kopf
+  drawLogo(page, logo, A4.w - M, y + 4);
   const quarter = x.kind === 'quartal' && x.quarter ? ` ${x.quarter}` : '';
   text(meta.coachName?.trim() || 'Coaching', M, y - 12, 10, bold, BRAND);
   text(`Dein ${title}${quarter}, ${meta.clientName.trim()}`, M, y - 38, 20, bold, INK);
@@ -65,14 +64,27 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
   y -= 70;
   if (x.goalText) { text(`Dein Ziel zum Start: ${x.goalText}`, M, y - 4, 10, bold, INK); y -= 18; }
 
+  // Kennzahlen als Kacheln (die ersten drei Werte mit Veränderung)
+  const iconFor = (l: string): IconKind => /Gewicht/.test(l) ? 'waage' : /Fettmasse/.test(l) ? 'flamme' : /Mager|Muskel/.test(l) ? 'hantel' : /Körperfett|KFA/.test(l) ? 'trend' : 'massband';
+  const top = x.rows.filter(r => r.change != null && Math.abs(r.change) >= 0.05).slice(0, 3);
+  if (top.length) {
+    y -= 6;
+    const gapT = 10, tw = (W - gapT * (top.length - 1)) / top.length, th = 64;
+    top.forEach((r, i) => {
+      const ca = r.approx ? 'ca. ' : '';
+      tile(page, { font, bold }, { x: M + i * (tw + gapT), y, w: tw, h: th, icon: iconFor(r.label), label: r.label, value: `${ca}${signed(r.change!)} ${r.unit}`, sub: `jetzt ${ca}${num1(r.now)} ${r.unit}`, valueSize: 17 });
+    });
+    y -= th + 10;
+  }
+
   // Ziel erreicht (nur bei 100 % oder mehr)
   if (x.achieved.length) {
-    const h = 26 + x.achieved.length * 16;
+    const h = 32 + x.achieved.length * 16;
     need(h + 10);
-    page.drawRectangle({ x: M, y: y - h, width: W, height: h, color: BRAND_SOFT, borderColor: BRAND, borderWidth: 0.8 });
-    check(M + 10, y - 19, 9);
-    text('Ziel erreicht', M + 26, y - 18, 12, bold, BRAND);
-    x.achieved.forEach((a, i) => text(a, M + 26, y - 36 - i * 16, 10.5, font, INK));
+    roundRect(page, M, y - h, W, h, 10, { color: BRAND_SOFT, borderColor: BRAND, borderWidth: 0.8 });
+    badge(page, 'pokal', M + 20, y - 18, 11, C.white);
+    text('Ziel erreicht', M + 38, y - 22, 12, bold, BRAND);
+    x.achieved.forEach((a, i) => text(a, M + 38, y - 38 - i * 16, 10.5, font, INK));
     y -= h + 12;
   }
 
@@ -81,7 +93,7 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
     heading('Das hast du erreicht');
     const intro = x.highlights[0].endsWith(':') ? x.highlights[0] : '';
     if (intro) { para(intro, 10.5); y -= 3; }
-    for (const h of intro ? x.highlights.slice(1) : x.highlights) bullet(h);
+    for (const h of intro ? x.highlights.slice(1) : x.highlights) bullet(h, 'stern');
     y -= 4;
   }
 
@@ -113,13 +125,14 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
     para(x.positiveOnly ? 'Diese Wochenziele hast du in mindestens 80 % der Wochen geschafft:' : 'In wie vielen Wochen du das jeweilige Ziel geschafft hast. Ab 80 % der Wochen gibt es einen Haken. Nicht eingetragene Wochen zählen als nicht geschafft.', 8.5, GREY);
     y -= 4;
     for (const t of x.targets) {
-      need(20);
-      if (t.ok) check(M + 2, y - 12);
-      text(t.label, M + 18, y - 11, 10.5, bold, INK);
-      const miss = t.missing ? `  (${t.missing} nicht eingetragen)` : '';
-      text(`${t.reached} von ${t.total} Wochen${miss}`, M + W * 0.42, y - 11, 10.5, font, INK);
-      page.drawLine({ start: { x: M, y: y - 16 }, end: { x: A4.w - M, y: y - 16 }, thickness: 0.4, color: LINE });
-      y -= 20;
+      need(26);
+      if (t.ok) badge(page, 'haken', M + 8, y - 9, 8);
+      text(t.label, M + 22, y - 12, 10.5, bold, INK);
+      const bx = M + W * 0.36, bw = W * 0.34;
+      progress(page, bx, y - 14, bw, 9, t.total ? t.reached / t.total : 0, t.ok ? C.brand : C.brandMid);
+      const miss = t.missing ? ` (${t.missing} offen)` : '';
+      text(`${t.reached} von ${t.total} Wochen${miss}`, bx + bw + 10, y - 12, 9.5, font, INK);
+      y -= 26;
     }
     y -= 4;
   }
@@ -149,8 +162,17 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
       page.drawLine({ start: { x: cx0, y: yy }, end: { x: cx0 + cw, y: yy }, thickness: 0.4, color: LINE });
       text(v.toLocaleString('de-DE', { maximumFractionDigits: 1 }), M, yy - 3, 7.5);
     }
+    const base = y - ch;
+    const area = `M${px(pts[0].date)} ${A4.h - base}` + pts.map(p => ` L${px(p.date)} ${A4.h - py(p.v)}`).join('') + ` L${px(pts[pts.length - 1].date)} ${A4.h - base} Z`;
+    page.drawSvgPath(area, { x: 0, y: A4.h, color: BRAND_SOFT });
     for (let i = 1; i < pts.length; i++) page.drawLine({ start: { x: px(pts[i - 1].date), y: py(pts[i - 1].v) }, end: { x: px(pts[i].date), y: py(pts[i].v) }, thickness: 1.8, color: BRAND });
     for (const p of pts) page.drawCircle({ x: px(p.date), y: py(p.v), size: 2, color: BRAND });
+    for (const p of [pts[0], pts[pts.length - 1]]) {
+      const lab = p.v.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+      const lw = bold.widthOfTextAtSize(lab, 8.5) + 8, lx = Math.min(Math.max(px(p.date) - lw / 2, cx0), cx0 + cw - lw);
+      roundRect(page, lx, py(p.v) + 6, lw, 13, 4, { color: BRAND });
+      text(lab, lx + 4, py(p.v) + 9.5, 8.5, bold, C.white);
+    }
     text(de(pts[0].date), cx0, y - ch - 12, 7.5);
     right(de(pts[pts.length - 1].date), cx0 + cw, y - ch - 12, 7.5, font, GREY);
     y -= ch + 22;
@@ -179,12 +201,18 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
 
   // Kommentar des Coaches (unten)
   if (meta.note?.trim()) {
-    heading('Von mir für dich');
-    for (const block of meta.note.trim().split(/\n+/)) { para(block, 10.5); y -= 4; }
-    if (meta.coachName?.trim()) { need(16); text(meta.coachName.trim(), M, y - 10, 10.5, bold, BRAND); y -= 16; }
+    const body = meta.note.trim().split(/\n+/).flatMap(b => wrap(pdfSafe(b), font, 10.5, W - 28));
+    const h = 38 + body.length * 14.5 + (meta.coachName?.trim() ? 16 : 0);
+    need(h + 14); y -= 10;
+    roundRect(page, M, y - h, W, h, 10, { color: BRAND_SOFT });
+    text('Von mir für dich', M + 14, y - 20, 12, bold, BRAND);
+    body.forEach((l, i) => text(l, M + 14, y - 38 - i * 14.5, 10.5, font, INK));
+    if (meta.coachName?.trim()) text(meta.coachName.trim(), M + 14, y - 40 - body.length * 14.5 - 6, 10.5, bold, BRAND);
+    y -= h;
   }
 
   const pages = pdf.getPages();
+  pages.forEach(pg => pg.drawRectangle({ x: 0, y: A4.h - 8, width: A4.w, height: 8, color: BRAND }));
   pages.forEach((pg, i) => pg.drawText(`Seite ${i + 1} von ${pages.length}`, { x: A4.w - M - 60, y: 22, size: 8, font, color: GREY }));
   return pdf.save();
 }

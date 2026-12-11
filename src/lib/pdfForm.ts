@@ -2,6 +2,7 @@
  * Baukasten für ausfüllbare PDFs (Fragebogen, Wochen-Check-in): Abschnitte aus Zeilen mit
  * Textfeldern, Auswahl, Häkchen, Hinweisen und Info-Tabellen. Erzeugt mit pdf-lib im Browser.
  */
+import { drawLogo, embedLogo, tile, C, pdfSafe, type IconKind } from './pdfKit';
 import { PDFArray, PDFCheckBox, PDFDocument, PDFHexString, PDFName, PDFRadioGroup, PDFString, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 
 export type Opt = { value: string; label: string };
@@ -16,6 +17,8 @@ export type Item =
   | { kind: 'para'; text: string }
   /** Tabelle mit Bezeichnung → Wert (nur Anzeige) */
   | { kind: 'info'; pairs: [string, string][]; cols?: 1 | 2 }
+  /** Kacheln (nur Anzeige), 3 pro Zeile */
+  | { kind: 'tiles'; tiles: { icon?: IconKind; label: string; value: string; sub?: string; accent?: 'protein' | 'fat' | 'carbs' }[] }
   /** Tabelle zum Ausfüllen: eine Zeile je Eintrag (z. B. Wochentag); Feldname name_spalte_zeile (ab 0) */
   | { kind: 'table'; name: string; rowLabels: string[]; cols: { key: string; label: string; type: 'text' | 'check'; w?: number }[] }
   /** Trainingsziele: je Übung Ziel + Felder „kg x Wdh.“ je Satz; Feldname name_zeile_satz */
@@ -50,13 +53,10 @@ export function wrap(text: string, font: PDFFont, size: number, width: number): 
   return out;
 }
 
-/** Zeichen, die die Standardschrift (WinAnsi) nicht kann, ersetzen */
-export const pdfSafe = (s: string) => s
-  .replace(/[→⇒]/g, '->').replace(/[≈]/g, 'ca.').replace(/[≥]/g, '>=').replace(/[≤]/g, '<=').replace(/[−]/g, '-')
-  .replace(/[✓✔]/g, 'ok').replace(/[✗✘]/g, 'x').replace(/[^\u0000-ÿ€„“”‚‘’–—…•™]/g, '');
+export { pdfSafe } from './pdfKit';
 
 export async function buildFormPdf(opts: {
-  coachName?: string; title: string; intro?: string; sections: Section[]; keywords: string[]; subject?: string; outro?: string;
+  coachName?: string; title: string; intro?: string; sections: Section[]; keywords: string[]; subject?: string; outro?: string; logo?: string;
 }): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(opts.title);
@@ -65,6 +65,7 @@ export async function buildFormPdf(opts: {
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const form = pdf.getForm();
+  const logo = await embedLogo(pdf, opts.logo);
   const contentW = A4.w - 2 * M;
 
   let page: PDFPage = pdf.addPage([A4.w, A4.h]);
@@ -83,6 +84,7 @@ export async function buildFormPdf(opts: {
   const BOX = 16;
 
   // Kopf
+  drawLogo(page, logo, A4.w - M, y + 4);
   text(opts.coachName?.trim() || 'Coaching', M, y - 12, 10, bold, BRAND);
   text(opts.title, M, y - 38, 20, bold, rgb(0.07, 0.09, 0.13));
   y -= 60;
@@ -91,7 +93,8 @@ export async function buildFormPdf(opts: {
   for (const sec of opts.sections) {
     need(70);
     y -= 10;
-    text(sec.title, M, y - 12, 12, bold, BRAND);
+    page.drawRectangle({ x: M, y: y - 14, width: 3.5, height: 15, color: BRAND });
+    text(sec.title, M + 9, y - 12, 12, bold, BRAND);
     page.drawLine({ start: { x: M, y: y - 17 }, end: { x: A4.w - M, y: y - 17 }, thickness: 0.6, color: LINE });
     y -= 26;
     for (const row of sec.rows) {
@@ -102,6 +105,17 @@ export async function buildFormPdf(opts: {
         need(ls.length * 12 + 4);
         for (const l of ls) { text(l, M, y - 9, 9, font, INK); y -= 12; }
         y -= 4;
+        continue;
+      }
+      if (it0.kind === 'tiles') {
+        const n = 3, gap = 8, tw = (contentW - gap * (n - 1)) / n, th = it0.tiles.some(t => t.sub) ? 58 : 50;
+        const rowsT = Math.ceil(it0.tiles.length / n);
+        need(rowsT * (th + gap));
+        it0.tiles.forEach((t, i) => {
+          const accent = t.accent ? C[t.accent] : undefined;
+          tile(page, { font, bold }, { x: M + (i % n) * (tw + gap), y: y - Math.floor(i / n) * (th + gap), w: tw, h: th, icon: t.icon, label: t.label, value: t.value, sub: t.sub, accent, valueSize: 13 });
+        });
+        y -= rowsT * (th + gap) + 4;
         continue;
       }
       if (it0.kind === 'info') {
@@ -248,6 +262,7 @@ export async function buildFormPdf(opts: {
 
   const pages = pdf.getPages();
   pages.forEach((pg, i) => pg.drawText(`Seite ${i + 1} von ${pages.length}`, { x: A4.w - M - 60, y: 22, size: 8, font, color: GREY }));
+  for (const pg of pdf.getPages()) pg.drawRectangle({ x: 0, y: A4.h - 8, width: A4.w, height: 8, color: BRAND });
   await completeFormResources(pdf, font);
   return pdf.save();
 }

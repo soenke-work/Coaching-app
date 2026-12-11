@@ -111,8 +111,9 @@ export function consentText(coachName?: string) {
   return `Ich willige ausdrücklich ein, dass ${who} die in diesem Fragebogen angegebenen Daten, einschließlich Gesundheitsdaten (z. B. Körpermaße, Erkrankungen, Medikamente), zum Zweck meiner Ernährungs- und Trainingsbetreuung verarbeitet und speichert (Art. 9 Abs. 2 lit. a DSGVO). Die Daten werden nicht an Dritte weitergegeben. Die Einwilligung ist freiwillig und kann jederzeit mit Wirkung für die Zukunft widerrufen werden; meine Daten werden dann gelöscht.`;
 }
 
-export function generateIntakePdf(opts: { coachName?: string } = {}): Promise<Uint8Array> {
+export function generateIntakePdf(opts: { coachName?: string; logo?: string } = {}): Promise<Uint8Array> {
   return buildFormPdf({
+    logo: opts.logo,
     coachName: opts.coachName,
     title: 'Fragebogen für dein Coaching',
     subject: `Coaching-Fragebogen v${INTAKE_VERSION}`,
