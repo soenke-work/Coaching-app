@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   mifflin, katchMcArdle, cunningham, tenHaafWeight, tenHaafFfm, calcBmr, navyBodyFat, fatFreeMass, referenceWeight,
   calcTdee, netMetKcal, stepsKcal, phaseTarget, experienceLevel, calcMacros, adaptiveTdee, weekWeight, slope,
-  suggestAdjustment, planGoal, alpertRatePct, bestCutRatePct, surplusShare, segmentNutrition, assessExperience, normalizedFfmi, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
+  suggestAdjustment, planGoal, alpertRatePct, bestCutRatePct, surplusShare, segmentNutrition, weeklyTargets, adherenceNote, assessExperience, normalizedFfmi, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
   type ClientInput,
 } from '..';
 
@@ -412,5 +412,24 @@ describe('Ziel-Planer: Kombi-Ziele, Wünsche, Korridore', () => {
     expect(nc.kcal).toBeLessThan(nc.tdee);
     const m = nb.macros;
     expect(m.protein.value * 4 + m.fat.value * 9 + m.carbs.value * 4).toBeCloseTo(nb.kcal, 0);
+  });
+});
+
+describe('Wochenziele', () => {
+  it('hakt erfüllt / knapp / verfehlt ab', () => {
+    const t = weeklyTargets({
+      ratePct: -0.65, targetRatePct: -0.75, kcal: 2400, targetKcal: 2300, proteinG: 150, targetProteinG: 180,
+      steps: 7000, targetSteps: 10000, sessions: 3, targetSessions: 4,
+    });
+    const st = Object.fromEntries(t.map(x => [x.key, x.status]));
+    expect(st).toEqual({ gewicht: 'ok', kcal: 'ok', protein: 'nah', schritte: 'verfehlt', training: 'nah' });
+  });
+  it('lässt Ziele ohne Ist-Wert weg', () => {
+    expect(weeklyTargets({ kcal: 2000, targetKcal: 2000, targetProteinG: 180 }).map(t => t.key)).toEqual(['kcal']);
+  });
+  it('Umsetzungs-Hinweis erst nach 2 Wochen deutlich daneben', () => {
+    expect(adherenceNote([{ kcal: 2600, targetKcal: 2300 }])).toBeUndefined();
+    expect(adherenceNote([{ kcal: 2600, targetKcal: 2300 }, { kcal: 2400, targetKcal: 2300 }])).toBeUndefined();
+    expect(adherenceNote([{ kcal: 2600, targetKcal: 2300 }, { kcal: 2700, targetKcal: 2300 }])).toMatch(/über dem Ziel/);
   });
 });

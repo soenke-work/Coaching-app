@@ -118,6 +118,7 @@ export default function Methodik() {
       <Card title="9. Anpassungen & Sicherheit">
         <ul className="list-disc space-y-1 pl-5 text-sm">
           <li>Weicht die Wochenrate {c.adjust.minWeeksOffTrack} Wochen in Folge um mehr als {c.adjust.toleranceRatePct.toLocaleString('de-DE')} %-Punkte vom Soll ab, wird eine Anpassung vorgeschlagen: Differenz × {c.kcalPerKg} ÷ 7, maximal ±{c.adjust.maxStepKcal} kcal pro Schritt. Kürzungen kommen zu ⅔ aus Kohlenhydraten und zu ⅓ aus Fett (nie unter die Untergrenze), Erhöhungen nur aus Kohlenhydraten. Du bestätigst jede Anpassung selbst.</li>
+          <li><b>Wochenziele</b> je Check-in <b>[Praxis-Richtwerte]</b>: Gewicht innerhalb der Toleranz (doppelt = knapp), kcal ±5 % (±10 % knapp), Protein ab 90 % (80 %), Schritte ab 90 % (75 %), Training wie geplant (eine Einheit weniger = knapp). Liegen die kcal 2 Wochen in Folge mehr als 10 % neben dem Ziel, weist die App darauf hin, erst die Umsetzung zu besprechen statt weiter anzupassen – der adaptive Verbrauch rechnet ohnehin mit den echten kcal.</li>
           <li>Warnungen bei: Kalorien unter BMR, KFA unter {c.lowBf.m}/{c.lowBf.f} %, Fett unter der Untergrenze, Vorerkrankungen, Medikamenten, Schwangerschaft, Essstörung, Alter unter 18. Hinweis (keine Warnung), wenn ein manueller harter Cut deutlich über der Alpert-Grenze liegt.</li>
         </ul>
       </Card>

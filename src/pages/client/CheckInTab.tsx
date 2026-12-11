@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, Bar } from 'recharts';
 import { deleteCheckIn, newId, saveCheckIn, savePhase, todayIso } from '../../data/db';
 import { fmtDate } from '../../data/compute';
-import type { CheckInRecord } from '../../data/types';
-import { daysBetween, weekWeight } from '../../lib/engine';
+import type { CheckInRecord, PhaseRecord } from '../../data/types';
+import { adherenceNote, daysBetween, weekWeight, weeklyTargets, type EngineConfig, type PhaseId, type TargetStatus, type WeeklyTarget } from '../../lib/engine';
 import { Button, Card, Empty, Field, NumInput, Segmented, Select, TextArea, TextInput, Why, cx, kcal, n0, n1 } from '../../ui/kit';
 import { bfMethodOptions } from '../ClientForm';
 import type { TabProps } from './shared';
@@ -47,6 +47,8 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Ø Kalorien letzte Woche" hint="Wichtig für den adaptiven Verbrauch"><NumInput step="int" value={c.avgKcal} onChange={v => set('avgKcal', v)} unit="kcal" /></Field>
           <Field label="Ø Schritte"><NumInput step="int" value={c.avgSteps} onChange={v => set('avgSteps', v)} /></Field>
+          <Field label="Ø Protein pro Tag" hint="Optional, für die Wochenziele"><NumInput step="int" value={c.avgProteinG} onChange={v => set('avgProteinG', v)} unit="g" /></Field>
+          <Field label="Krafttraining diese Woche" hint="Anzahl Einheiten"><NumInput step="int" value={c.trainingSessions} onChange={v => set('trainingSessions', v)} unit="×" /></Field>
           <Field label="KFA (optional)"><NumInput value={c.bodyFatPct} onChange={v => set('bodyFatPct', v)} unit="%" /></Field>
           {c.bodyFatPct != null && <Field label="Messmethode"><Select value={c.bodyFatMethod} onChange={v => set('bodyFatMethod', v)} options={bfMethodOptions} /></Field>}
         </div>
@@ -80,7 +82,47 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
   );
 }
 
-export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
+const ST: Record<TargetStatus, { sym: string; cls: string; txt: string }> = {
+  ok: { sym: '✓', cls: 'text-emerald-700', txt: 'erfüllt' },
+  nah: { sym: '≈', cls: 'text-amber-700', txt: 'knapp' },
+  verfehlt: { sym: '✗', cls: 'text-rose-700', txt: 'verfehlt' },
+};
+
+/** Phase, die in der Woche vor dem Check-in lief (eine am Check-in-Tag gestartete Phase zählt erst ab der nächsten Woche) */
+function phaseAt(phases: PhaseRecord[], date: string) {
+  return phases.filter(p => p.startDate < date && (!p.endDate || p.endDate >= date)).sort((a, b) => b.startDate.localeCompare(a.startDate))[0];
+}
+/** kcal-Ziel der Phase an einem Datum (spätere Anpassungen herausrechnen) */
+const kcalAt = (p: PhaseRecord, date: string) => p.kcal - p.adjustments.filter(a => a.date > date).reduce((s, a) => s + a.kcalChange, 0);
+
+interface WeekEval { c: CheckInRecord; phase?: PhaseRecord; targets: WeeklyTarget[]; targetKcal?: number }
+
+function evaluateWeeks(checkIns: CheckInRecord[], phases: PhaseRecord[], stepsFor: (id: PhaseId) => number | undefined, sessions: number | undefined, cfg: EngineConfig): WeekEval[] {
+  return checkIns.map((c, i) => {
+    const phase = phaseAt(phases, c.date);
+    if (!phase) return { c, targets: [] };
+    const prev = checkIns[i - 1];
+    const w = weekWeight(c), pw = prev ? weekWeight(prev) : undefined;
+    const days = prev ? daysBetween(prev.date, c.date) : 0;
+    const ratePct = w != null && pw != null && days >= 4 && prev.date >= phase.startDate ? ((w - pw) / pw / (days / 7)) * 100 : undefined;
+    const targetKcal = kcalAt(phase, c.date);
+    const targets = weeklyTargets({
+      ratePct, targetRatePct: phase.targetRatePct,
+      kcal: c.avgKcal, targetKcal,
+      proteinG: c.avgProteinG, targetProteinG: phase.proteinG,
+      steps: c.avgSteps, targetSteps: stepsFor(phase.phase),
+      sessions: c.trainingSessions, targetSessions: sessions,
+    }, cfg);
+    return { c, phase, targets, targetKcal };
+  });
+}
+
+function TargetDots({ t }: { t: WeeklyTarget[] }) {
+  if (!t.length) return <span className="text-slate-400">–</span>;
+  return <span className="whitespace-nowrap">{t.map(x => <span key={x.key} title={`${x.label}: ${ST[x.status].txt}`} className={cx('font-bold', ST[x.status].cls)}>{ST[x.status].sym}</span>)}</span>;
+}
+
+export default function CheckInTab({ client, checkIns, phases, full, cfg }: TabProps) {
   const [editing, setEditing] = useState<CheckInRecord | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const cc = useChartColors();
@@ -103,6 +145,11 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
       };
     });
   }, [checkIns, activePhase]);
+  const weeks = useMemo(() => evaluateWeeks(checkIns, phases, id => full.result.phases[id]?.split.steps, client.profile.strengthSessionsPerWeek, cfg),
+    [checkIns, phases, full.result, client.profile.strengthSessionsPerWeek, cfg]);
+  const lastWeek = weeks[weeks.length - 1];
+  const adherence = activePhase ? adherenceNote(weeks.filter(w => w.phase?.id === activePhase.id).map(w => ({ kcal: w.c.avgKcal, targetKcal: w.targetKcal }))) : undefined;
+  const evalById = new Map(weeks.map(w => [w.c.id, w]));
   const startNew = () => setEditing({ id: newId(), clientId: client.id, date: todayIso(), updatedAt: 0 });
 
   const apply = async () => {
@@ -145,6 +192,7 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
             </div>
           )}
           <p className="mt-3 text-sm">{suggestion.reason}</p>
+          {adherence && suggestion.kcalChange !== 0 && <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">⚠️ {adherence}</p>}
           {suggestion.extra.map((x, i) => <p key={i} className="mt-1 text-sm text-amber-800">💬 Tipp: {x}</p>)}
           {suggestion.kcalChange !== 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
@@ -152,6 +200,26 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
               <Button variant="secondary" onClick={() => setDismissed(true)}>Ignorieren</Button>
             </div>
           )}
+        </Card>
+      )}
+      {lastWeek && lastWeek.targets.length > 0 && (
+        <Card title={<>Wochenziele · Check-in {fmtDate(lastWeek.c.date)} <Why text="Erfüllt: kcal ±5 %, Protein ab 90 %, Schritte ab 90 %, Training wie geplant, Gewicht innerhalb der Toleranz der Anpassungen. Knapp: kcal ±10 %, Protein/Schritte ab 80/75 %, eine Einheit weniger, doppelte Toleranz. Ein einzelner Wochenwert beim Gewicht schwankt (Wasser, Salz, Zyklus): kcal-Anpassungen gibt es erst bei 2 Wochen Abweichung." /></>}>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {lastWeek.targets.map(t => (
+              <div key={t.key} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2">
+                <div>
+                  <div className="text-sm font-medium">{t.label}</div>
+                  <div className="tabular text-xs text-slate-500">Ziel {t.target} · Ist {t.actual}</div>
+                </div>
+                <span className={cx('text-sm font-semibold', ST[t.status].cls)}>{ST[t.status].sym} {ST[t.status].txt}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            {lastWeek.targets.filter(t => t.status === 'ok').length} von {lastWeek.targets.length} erfüllt.
+            {!lastWeek.c.avgProteinG && ' Protein und Trainingseinheiten im Check-in eintragen, dann werden sie mit abgehakt.'}
+          </p>
+          {adherence && !(suggestion && suggestion.kcalChange !== 0) && <p className="mt-2 text-sm text-rose-700">⚠️ {adherence}</p>}
         </Card>
       )}
       {waterHint && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">ℹ️ Gewicht gestiegen in der Lutealphase: wahrscheinlich Wassereinlagerung.</p>}
@@ -234,7 +302,7 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
         <Card title="Alle Check-ins">
           <div className="overflow-x-auto">
             <table className="tabular w-full text-sm">
-              <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Datum</th><th>Gewicht</th><th>Δ</th><th>kcal</th><th>Schritte</th><th>KFA</th><th>H/E</th><th>Leistung</th><th></th></tr></thead>
+              <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Datum</th><th>Gewicht</th><th>Δ</th><th>Ziele</th><th>kcal</th><th>Schritte</th><th>KFA</th><th>H/E</th><th>Leistung</th><th></th></tr></thead>
               <tbody>
                 {[...checkIns].reverse().map((c, i, arr) => {
                   const w = weekWeight(c);
@@ -244,6 +312,7 @@ export default function CheckInTab({ client, checkIns, full, cfg }: TabProps) {
                       <td className="py-1.5 whitespace-nowrap">{fmtDate(c.date)}</td>
                       <td>{w != null ? n1(w) : '–'}</td>
                       <td className={cx(w != null && pw != null && (w - pw < 0 ? 'text-emerald-700' : 'text-rose-700'))}>{w != null && pw != null ? (w - pw > 0 ? '+' : '') + n1(w - pw) : ''}</td>
+                      <td><TargetDots t={evalById.get(c.id)?.targets ?? []} /></td>
                       <td>{c.avgKcal ? kcal(c.avgKcal) : '–'}</td>
                       <td>{c.avgSteps ? n0(c.avgSteps) : '–'}</td>
                       <td>{c.bodyFatPct != null ? n1(c.bodyFatPct) : '–'}</td>

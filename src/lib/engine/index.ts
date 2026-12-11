@@ -23,6 +23,7 @@ export * from './safety';
 export * from './split';
 export * from './adjustments';
 export * from './util';
+export * from './weeklyTargets';
 
 export interface PhaseResult {
   target: PhaseTarget;

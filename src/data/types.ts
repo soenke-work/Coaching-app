@@ -111,6 +111,10 @@ export interface CheckInRecord extends SyncBase {
   thighCm?: number;
   avgKcal?: number;
   avgSteps?: number;
+  /** Ø Protein pro Tag in der Woche */
+  avgProteinG?: number;
+  /** Krafttrainings-Einheiten in der Woche */
+  trainingSessions?: number;
   performance?: 'besser' | 'gleich' | 'schlechter';
   sleepHours?: number;
   hunger?: number;
