@@ -1,4 +1,4 @@
-import {
+import { WISHES,
   adaptiveTdee, calculateClient, ex, fmt, defaultConfig, planGoal, monthsToWeeks, weeksUntil, weekWeight, suggestAdjustment,
   segmentNutrition, type NutritionBase, type SegmentNutrition, type GoalInput,
   type ClientInput, type EngineConfig, type ClientResult, type GoalPlan, type AdaptiveResult, type AdjustmentSuggestion,
@@ -121,7 +121,10 @@ export function computeAll(
 }
 
 /** Altes Zielformat in das neue übersetzen */
-export function normalizeGoal(g: GoalSettings): GoalSettings {
+export function normalizeGoal(goal: GoalSettings): GoalSettings {
+  // entfernte Wünsche (z. B. früheres „muskelerhalt“) still herausfiltern
+  const known = new Set<string>(WISHES.map(w => w.id));
+  const g: GoalSettings = goal.wishes?.some(w => !known.has(w)) ? { ...goal, wishes: goal.wishes.filter(w => known.has(w)) } : goal;
   if (g.directions) return g;
   const n: GoalSettings = { mode: g.mode, months: g.months, eventDate: g.eventDate, eventName: g.eventName, wishes: g.wishes };
   if (g.type === 'muskel') return { ...n, directions: ['muskel'], muscleMode: 'kg', muscleKg: g.amountKg };

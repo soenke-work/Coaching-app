@@ -213,7 +213,6 @@ export const defaultConfig = {
     /** Obergrenze bei Essstörung in der Vorgeschichte, Schwangerschaft/Stillzeit, unter 18 */
     guardedCutRatePct: 0.7,
     /** Wunsch „Muskeln maximal erhalten“: Anteil des Alpert-Maximums */
-    muscleSparingFactor: 0.75,
     /** Anteil Magermasse am Verlust innerhalb des Alpert-Limits; darüber steigt er */
     leanLossBase: 0.1,
     leanLossPerExcess: 0.25,

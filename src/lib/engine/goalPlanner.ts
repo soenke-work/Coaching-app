@@ -6,7 +6,7 @@ import { fmt, round1 } from './util';
 export type Ampel = 'gruen' | 'gelb' | 'rot';
 
 /** Kundenwünsche, die den Weg beeinflussen */
-export type Wish = 'immer_lean' | 'tempo_vor_optik' | 'nie_diaeten' | 'wenig_appetit' | 'kraft' | 'muskelerhalt' | 'diet_breaks';
+export type Wish = 'immer_lean' | 'tempo_vor_optik' | 'nie_diaeten' | 'wenig_appetit' | 'kraft' | 'diet_breaks';
 
 export const WISHES: { id: Wish; label: string; hint: string; for: 'aufbau' | 'abnehmen'; excludes?: Wish[] }[] = [
   { id: 'immer_lean', label: 'Immer lean aussehen', hint: 'Noch weniger Fett: engerer KFA-Korridor, kleiner Überschuss, kein Bulk.', for: 'aufbau', excludes: ['tempo_vor_optik'] },
@@ -14,7 +14,6 @@ export const WISHES: { id: Wish; label: string; hint: string; for: 'aufbau' | 'a
   { id: 'nie_diaeten', label: 'Möglichst nie diäten', hint: 'Keine Mini-Cuts: an der KFA-Obergrenze Rekomposition statt Defizit.', for: 'aufbau' },
   { id: 'wenig_appetit', label: 'Wenig Appetit', hint: 'Höchstens ca. 200 kcal Überschuss, kein Bulk.', for: 'aufbau' },
   { id: 'kraft', label: 'Kraft im Vordergrund', hint: 'Etwas mehr Überschuss ist okay (Helms 2023: mehr Kraftzuwachs beim Bankdrücken).', for: 'aufbau' },
-  { id: 'muskelerhalt', label: 'Extra vorsichtig mit Muskeln', hint: 'Muskelerhalt ist immer eingeplant. Das hier macht den Cut zusätzlich langsamer (75 % des Tempos) – Zusatznutzen nur schwach belegt (Garthe 2011).', for: 'abnehmen' },
   { id: 'diet_breaks', label: 'Diet Breaks / Pausen', hint: 'Nach 10 Wochen Defizit 1 Woche Erhaltungskalorien.', for: 'abnehmen' },
 ];
 
@@ -194,10 +193,9 @@ class Sim {
     return muscleKgPerWeek(this.c.sex, this.weight, level ?? e.level, this.rate, this.cfg);
   }
   /** Cut-Tempo dieser Woche */
-  cutRate(wishes: Set<Wish>, pace?: number, aboveAlpert = false) {
+  cutRate(pace?: number, aboveAlpert = false) {
     const p = this.cfg.plan;
     let r = alpertRatePct(this.weight, this.bf, this.cfg);
-    if (wishes.has('muskelerhalt')) r *= p.muscleSparingFactor;
     const cap = this.c.noHardCut || this.c.age < 18 ? p.guardedCutRatePct : cutRateCap(this.c.sex, this.bf, this.cfg);
     if (aboveAlpert) r = cap;
     r = Math.min(r, cap);
@@ -278,7 +276,7 @@ class Sim {
         for (let i = 0; i < db.lengthWeeks && this.week < maxWeek; i++) this.maintain();
         continue;
       }
-      this.cutStep(this.cutRate(wishes, pace?.(), aboveAlpert), role);
+      this.cutStep(this.cutRate(pace?.(), aboveAlpert), role);
     }
   }
 }
@@ -417,7 +415,7 @@ function candidates(x: Ctx): Strategy[] {
     }
     if (hasLoss(t) && (t.muscle != null || x.horizon)) out.push({ name: 'Rekomposition', kind: 'recomp', prefix: 'none' });
   } else {
-    out.push({ name: wishes.has('muskelerhalt') ? 'Cut, muskelschonend' : 'Cut, schnellstes sinnvolles Tempo', kind: 'cut', prefix: 'none' });
+    out.push({ name: 'Cut, schnellstes sinnvolles Tempo', kind: 'cut', prefix: 'none' });
   }
   return out;
 }
