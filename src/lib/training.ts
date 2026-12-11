@@ -8,7 +8,7 @@ export const DEFAULT_REPS: [number, number] = [6, 10];
 /** Trainingstage, deren letztes Training länger als so viele Tage vor dem neuesten Training liegt, gelten als früherer Plan */
 export const ACTIVE_DAYS = 35;
 /** Übung gilt als abgesetzt, wenn sie an ihrem Trainingstag so lange nicht mehr gemacht wurde (gemessen an der letzten Einheit des Tages) */
-export const DROPPED_DAYS = 28;
+export const DROPPED_DAYS = 14;
 
 export interface SetResult { kg?: number; reps?: number }
 export interface SetTarget {
@@ -89,7 +89,7 @@ export function trainingOverview(workouts: WorkoutRecord[], settings?: TrainingS
   const days: TrainingDay[] = [];
   for (const [day, list] of byDay) {
     const lastW = list[list.length - 1];
-    // Übungen der letzten Einheit, dazu alle, die an diesem Tag in den 4 Wochen davor gemacht wurden
+    // Übungen der letzten Einheit, dazu alle, die an diesem Tag in den 2 Wochen davor gemacht wurden
     // (ausgelassen, z. B. wegen Schmerzen, ist nicht abgesetzt; eine Pause des ganzen Tages ändert nichts)
     const names: string[] = [];
     const lastT = Date.parse(lastW.start.slice(0, 10));

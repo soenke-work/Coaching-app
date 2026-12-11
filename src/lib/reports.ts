@@ -160,7 +160,7 @@ function trainingPart(workouts: WorkoutRecord[], client: ClientRecord, from: str
   for (const d of trainingOverview(ws, client.training)) {
     if (!d.active) continue;
     for (const e of d.exercises) {
-      // abgesetzte Übungen (über 4 Wochen nicht mehr an diesem Tag) sind in trainingOverview schon nicht mehr enthalten
+      // abgesetzte Übungen (über 2 Wochen nicht mehr an diesem Tag) sind in trainingOverview schon nicht mehr enthalten
       const within = e.sessions.filter(s => inP(s.start));
       if (!within.length) continue;
       // vorher: letzte Einheit bis zum Beginn; neu dazugekommene Übungen ab ihrer ersten Einheit

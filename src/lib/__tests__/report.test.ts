@@ -133,11 +133,11 @@ describe('Zwischen- und Abschlussbericht', () => {
     expect(pv.parts.find(p => p.label === 'Körper')?.value).not.toContain('Taille');
     expect(reportPreview(a).omitted).toEqual([]);
   });
-  it('ausgetauschte Übung erst nach 4 Wochen raus, Pause des ganzen Tages zählt nicht', () => {
+  it('ausgetauschte Übung nach 2 Wochen raus', () => {
     const c = client({ directions: ['muskel'], mode: 'asap' });
     const base = [w('2026-01-02T18:00', 'Bankdrücken', 40, 8), w('2026-01-02T18:01', 'Fliegende', 10, 10), w('2026-01-20T18:00', 'Fliegende', 12, 10)];
-    // Bankdrücken läuft weiter, Fliegende 3 Wochen nicht mehr: zählt noch
-    const three = [...base, w('2026-02-10T18:00', 'Bankdrücken', 45, 8)];
+    // Bankdrücken läuft weiter, Fliegende 10 Tage nicht mehr: zählt noch
+    const three = [...base, w('2026-01-30T18:00', 'Bankdrücken', 45, 8)];
     expect(progressReport(ctx(c, cis, three), 'abschluss', true).training?.compared).toBe(2);
     // 5 Wochen nicht mehr: ausgetauscht, zählt im Bericht nicht
     const five = [...base, w('2026-02-24T18:00', 'Bankdrücken', 45, 8)];
