@@ -12,6 +12,7 @@ import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 import { GoalEditor } from './GoalEditor';
 import type { TabProps } from './shared';
 import { StartPlanCard } from './StartPlan';
+import PhasesTab from './PhasesTab';
 
 const roleColor: Record<string, string> = {
   aufbau: 'bg-emerald-400', mini_cut: 'bg-orange-400', cut: 'bg-red-400', rekomp: 'bg-teal-300', diet_break: 'bg-slate-400',
@@ -88,7 +89,7 @@ function Stat({ label, value, unit, sub, accent }: { label: string; value: strin
   );
 }
 
-/** Ziel-Übersicht (auch auf dem Ergebnis-Tab) */
+/** Ziel-Übersicht (auch im Tab Übersicht) */
 export function GoalHero({ plan, goal, action, showCost = true }: { plan: GoalPlan; goal?: GoalSettings; action?: ReactNode; showCost?: boolean }) {
   const start = plan.series[0];
   return (
@@ -246,7 +247,7 @@ function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: Clie
   return (
     <Card info="Startet die erste Phase des Plans mit ihren kcal und Makros. Ab dann zählen Check-ins, Wochenziele und Anpassungs-Vorschläge. Danach den Start-Fahrplan an den Klienten schicken." title="Plan starten" action={plan.overridden && <Button small variant="ghost" onClick={() => client.goal && saveClient({ ...client, goal: { ...normalizeGoal(client.goal), strategy: undefined } })}>Zur Empfehlung</Button>}>
       <OptionCard s={top} rank={1} client={client} full={full} cfg={cfg} running={runningPlan} />
-      {runningPlan && g?.startedAt && <p className="mt-2 text-xs text-slate-500">Plan läuft seit {fmtDate(g.startedAt)}. Die Check-ins steuern kcal nach; ist der nächste Schritt fällig, erscheint hier und im Ergebnis-Tab ein Hinweis.</p>}
+      {runningPlan && g?.startedAt && <p className="mt-2 text-xs text-slate-500">Plan läuft seit {fmtDate(g.startedAt)}. Die Check-ins steuern kcal nach; ist der nächste Schritt fällig, erscheint hier und in der Übersicht ein Hinweis.</p>}
       {alts.length > 0 && (
         <>
           <h3 className="mt-4 mb-2 text-sm font-semibold">Beste Alternativen <span className="font-normal text-slate-500">(andere Herangehensweise)</span></h3>
@@ -264,7 +265,8 @@ function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: Clie
   );
 }
 
-export default function GoalTab({ client, full, cfg, checkIns, workouts }: TabProps) {
+export default function GoalTab(props: TabProps) {
+  const { client, full, cfg } = props;
   const plan = full.goal;
   const [editing, setEditing] = useState(!client.goal);
   const editor = <GoalEditor goal={client.goal ? normalizeGoal(client.goal) : undefined} sex={client.profile.sex} onChange={g => saveClient({ ...client, goal: g })} />;
@@ -274,6 +276,8 @@ export default function GoalTab({ client, full, cfg, checkIns, workouts }: TabPr
       <div className="mx-auto max-w-2xl space-y-4">
         <Card info="Was der Klient erreichen will und bis wann. Daraus plant die App den Weg: welche Phasen in welcher Reihenfolge und in welchem Tempo." title="Ziel festlegen">{editor}</Card>
         {client.goal && <Empty>{full.goalExpired ? 'Der Zeitraum des Ziels ist abgelaufen: Ziel neu festlegen.' : 'Für diese Eingabe ist noch kein Plan möglich: Ziel oder Zeitraum ergänzen.'}</Empty>}
+        {full.activePhase && <StartPlanCard {...props} />}
+        <PhasesTab {...props} />
       </div>
     );
   }
@@ -286,7 +290,7 @@ export default function GoalTab({ client, full, cfg, checkIns, workouts }: TabPr
       <PhaseDueBanner client={client} full={full} cfg={cfg} />
       <Warnings items={plan.warnings.map(text => ({ level: 'warnung' as const, text }))} />
       <PlanChooser plan={plan} client={client} full={full} cfg={cfg} />
-      {full.activePhase?.planRole && <StartPlanCard client={client} full={full} cfg={cfg} checkIns={checkIns} workouts={workouts} />}
+      <StartPlanCard {...props} />
 
       <Card info="Die geplanten Phasen nacheinander mit Dauer, Tempo und kcal. Der Plan wird mit jedem Check-in aus dem echten Stand neu gerechnet, die Abfolge kann sich also ändern." title="Ablauf der Phasen">
         <Timeline plan={plan} compact />
@@ -305,6 +309,7 @@ export default function GoalTab({ client, full, cfg, checkIns, workouts }: TabPr
           {plan.alternatives.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-500">{plan.alternatives.map((a, i) => <li key={i}>{a}</li>)}</ul>}
         </Card>
       </div>
+      <PhasesTab {...props} />
     </div>
   );
 }

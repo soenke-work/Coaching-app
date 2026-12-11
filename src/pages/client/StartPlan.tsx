@@ -70,7 +70,7 @@ export function StartPlanCard({ client, full, cfg, checkIns, workouts }: Pick<Ta
   return (
     <Card title="📄 Start-Fahrplan für den Klienten" info={INFO}>
       {!content ? (
-        <p className="text-sm text-slate-600">Erst im Ziel-Planer ein Ziel festlegen und den Plan starten (oder eine Phase starten). Dann steht hier der Fahrplan bereit.</p>
+        <p className="text-sm text-slate-600">Erst unter „Plan“ ein Ziel festlegen und den Plan starten (oder eine Phase starten). Dann steht hier der Fahrplan bereit.</p>
       ) : (
         <div className="space-y-3">
           {!a && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">⚠️ Der Plan ist noch nicht gestartet. Die Zahlen sind die der ersten Phase des empfohlenen Wegs. Besser erst „Plan starten“, dann senden.</p>}
@@ -84,7 +84,7 @@ export function StartPlanCard({ client, full, cfg, checkIns, workouts }: Pick<Ta
             <p className="tabular mt-1">Bis zum ersten Check-in ({content.phaseName}): {kcal(input!.first.kcal)} kcal · P {n0(input!.first.proteinG)} g · F {n0(input!.first.fatG)} g · KH {n0(input!.first.carbsG)} g · mind. {n0(input!.steps.first)} Schritte{input!.sessions ? ` · ${input!.sessions}× Kraft` : ''}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
-            <Field label="Erster Check-in am" info="Ab hier gilt der wöchentliche Rhythmus. Der Wochentag steht im Fahrplan als Check-in-Tag. Den Rhythmus änderst du im Tab Check-ins.">
+            <Field label="Erster Check-in am" info="Ab hier gilt der wöchentliche Rhythmus. Der Wochentag steht im Fahrplan als Check-in-Tag. Den Rhythmus änderst du im Tab Check-in.">
               <TextInput type="date" value={date} onChange={setDate} />
             </Field>
             <Field label="Notiz für den Klienten (optional)" info="Steht im Fahrplan unten unter „Von mir für dich“, mit deinem Namen.">

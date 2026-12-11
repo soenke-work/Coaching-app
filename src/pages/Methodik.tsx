@@ -42,7 +42,7 @@ export default function Methodik() {
           <li>TEF: {pct(c.tef)} % des Gesamtumsatzes.</li>
           <li>Fallback: BMR × PAL.</li>
           <li>Genau getrackte Aufnahme bei stabilem Gewicht hat Vorrang. Geschätzte Aufnahme zählt zu 50 %.</li>
-          <li>Manueller TDEE (im Ergebnis-Tab unter „Anpassen“) ersetzt die Formel als Startwert. Die Check-ins passen ihn danach genauso an.</li>
+          <li>Manueller TDEE (Tab Übersicht, unter „Anpassen“) ersetzt die Formel als Startwert. Die Check-ins passen ihn danach genauso an.</li>
         </ul>
         <Src>Compendium of Physical Activities (Herrmann et al. 2024).</Src>
       </Card>
@@ -50,7 +50,7 @@ export default function Methodik() {
       <Card title="4. Adaptiver TDEE aus Check-ins">
         <F>TDEE_real = Ø Aufnahme − (Gewichtstrend kg/Tag × {c.kcalPerKg.toLocaleString('de-DE')})</F>
         <p className="text-sm">Trend per linearer Regression über die Wochenschnitte (7-Tage-Mittel) der letzten {c.adaptive.windowWeeks} Wochen. Ab {c.adaptive.minDays} Tagen Daten anteilig, ab {c.adaptive.fullWeightDays} Tagen vollständig. Die ersten {c.adaptive.waterPhaseDays} Tage einer neuen Phase werden ausgeklammert (Wasser, Glykogen).</p>
-        <p className="mt-2 text-sm">So passt sich der TDEE automatisch an: Nimmt jemand bei den getrackten Kalorien langsamer ab als geplant, sinkt der berechnete TDEE, und alle Phasenwerte im Ergebnis-Tab sinken mit. Für eine laufende Phase kommt zusätzlich ein Anpassungsvorschlag (siehe 9), den du mit einem Tipp übernimmst.</p>
+        <p className="mt-2 text-sm">So passt sich der TDEE automatisch an: Nimmt jemand bei den getrackten Kalorien langsamer ab als geplant, sinkt der berechnete TDEE, und alle Phasenwerte im Tab Übersicht sinken mit. Für eine laufende Phase kommt zusätzlich ein Anpassungsvorschlag (siehe 9), den du mit einem Tipp übernimmst.</p>
         <Src>{c.kcalPerKg} kcal/kg: klassischer Richtwert (Wishnofsky 1958). Langfristig überschätzt er den Verlust (Hall 2008), deshalb wird über die Check-ins nachgesteuert.</Src>
       </Card>
 
@@ -93,7 +93,7 @@ export default function Methodik() {
         <Src>Kouri et al. 1995 (Clin J Sport Med); Kyle et al. 2003 (Nutrition, Normalwerte); Harty et al. 2019 (Athletinnen, 97,5. Perzentile 23,9). Das Limit ist ein Richtwert, Ausreißer nach oben gibt es.</Src>
       </Card>
 
-      <Card title="8. Ziel-Planer">
+      <Card title="8. Plan (Ziel-Planer)">
         <p className="mb-2 text-sm text-slate-600">Kennzeichnung: <b>[Studie]</b> gut belegt · <b>[Praxis]</b> verbreitete Coaching-Regel, kaum direkt untersucht · <b>[Modell]</b> Annahme der App, plausibel, aber nicht direkt belegt.</p>
         <ul className="list-disc space-y-1 pl-5 text-sm">
           <li><b>Eingabe:</b> Richtungen (Muskeln aufbauen, Abnehmen oder Zunehmen, kombinierbar), je optional eine Zahl („offen“ = so viel wie sinnvoll), Zeit (so schnell wie möglich / in X Monaten / bis Datum), Wünsche. Ist alles offen, plant die App {Math.round(c.plan.horizonWeeks / 4.345)} Monate.</li>

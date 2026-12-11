@@ -44,7 +44,7 @@ export default function PhasesTab({ phases, full, cfg, client }: TabProps) {
             </div>
           </div>
         </Card>
-      ) : <Empty>Keine aktive Phase. Unter „Ergebnis“ eine Phase-Karte öffnen und starten.</Empty>}
+      ) : <Empty>Keine aktive Phase. Oben den Plan starten oder in der Übersicht eine Phase-Karte öffnen und starten.</Empty>}
 
       {history.filter(p => p.endDate).length > 0 && (
         <Card info="Alle abgeschlossenen Phasen mit Zeitraum sowie Start- und Endwerten. Daraus entstehen auch Phasen-Teil und Kurven in den Berichten." title="Phasen-Historie">

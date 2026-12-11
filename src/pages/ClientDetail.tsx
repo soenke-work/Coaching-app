@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, NavLink, Route, Routes, useParams } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { computeAll } from '../data/compute';
 import { phaseConfig } from '../lib/engine';
 import { useClientData, useConfig } from '../ui/hooks';
@@ -8,17 +8,13 @@ import ResultTab from './client/ResultTab';
 import GoalTab from './client/GoalTab';
 import CheckInTab from './client/CheckInTab';
 import TrainingTab from './client/TrainingTab';
-import PhasesTab from './client/PhasesTab';
 import ProfileTab from './client/ProfileTab';
-import PdfTab from './client/PdfTab';
 
 const tabs = [
-  { path: '', label: 'Ergebnis' },
-  { path: 'checkins', label: 'Check-ins' },
+  { path: '', label: 'Übersicht' },
+  { path: 'checkins', label: 'Check-in' },
   { path: 'training', label: 'Training' },
-  { path: 'ziel', label: 'Ziel-Planer' },
-  { path: 'phasen', label: 'Phasen' },
-  { path: 'pdf', label: 'Fahrplan' },
+  { path: 'ziel', label: 'Plan' },
   { path: 'profil', label: 'Profil' },
 ];
 
@@ -62,8 +58,9 @@ export default function ClientDetail() {
         <Route path="checkins" element={<CheckInTab {...props} />} />
         <Route path="training" element={<TrainingTab {...props} />} />
         <Route path="ziel" element={<GoalTab {...props} />} />
-        <Route path="phasen" element={<PhasesTab {...props} />} />
-        <Route path="pdf" element={<PdfTab {...props} />} />
+        {/* frühere Tabs: Phasen und Fahrplan stehen jetzt unter „Plan“ */}
+        <Route path="phasen" element={<Navigate to={`/klient/${id}/ziel`} replace />} />
+        <Route path="pdf" element={<Navigate to={`/klient/${id}/ziel`} replace />} />
         <Route path="profil" element={<ProfileTab {...props} />} />
       </Routes>
     </div>

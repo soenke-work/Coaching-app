@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { deleteWorkout, newId, saveClient, saveWorkouts, todayIso } from '../../data/db';
 import { fmtDate } from '../../data/compute';
@@ -7,7 +7,7 @@ import { DEFAULT_REPS, fmtSet, fmtTarget, repRange, trainingOverview, type Exerc
 import { Button, Card, Empty, Field, NumInput, TextInput, Why, cx, n1 } from '../../ui/kit';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 import type { TabProps } from './shared';
-import { errorText, isStaleChunk } from '../../ui/staleChunk';
+import { useHevyImport } from './useHevyImport';
 
 const STATUS: Record<ProgressStatus, { label: string; cls: string }> = {
   neu: { label: 'neu', cls: 'bg-slate-100 text-slate-600' },
@@ -148,26 +148,10 @@ export default function TrainingTab({ client, workouts }: TabProps) {
   const days = useMemo(() => trainingOverview(workouts, client.training), [workouts, client.training]);
   const active = days.filter(d => d.active), old = days.filter(d => !d.active);
   const [adding, setAdding] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
+  const hevy = useHevyImport(client.id);
+  const msg = hevy.msg;
   const [showRange, setShowRange] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
   const saveSettings = (t: TrainingSettings) => saveClient({ ...client, training: t });
-
-  const onFile = async (f?: File) => {
-    if (!f) return;
-    setMsg(undefined);
-    try {
-      const { parseHevyCsv } = await import('../../lib/hevy');
-      const r = parseHevyCsv(await f.text(), client.id);
-      const added = await saveWorkouts(r.workouts.map(w => ({ ...w, updatedAt: 0 })));
-      const last = r.workouts[r.workouts.length - 1];
-      setMsg({ ok: true, text: `${added} neue Training${added === 1 ? '' : 's'} übernommen, ${r.workouts.length - added} waren schon da${last ? ` (neuestes: ${dateOf(last.start)})` : ''}.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''}` });
-    } catch (e) {
-      setMsg({ ok: false, text: isStaleChunk(e) ? errorText(e, '') : (e as Error).message || 'Die Datei konnte nicht gelesen werden.' });
-    } finally {
-      if (file.current) file.current.value = '';
-    }
-  };
 
   if (adding) return <WorkoutForm clientId={client.id} workouts={workouts} onDone={() => setAdding(false)} />;
   const range = repRange(settings, '');
@@ -177,10 +161,10 @@ export default function TrainingTab({ client, workouts }: TabProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Training</h2>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" small onClick={() => file.current?.click()}>📥 Hevy-Datei einlesen</Button>
+          <Button variant="secondary" small onClick={hevy.open}>📥 Hevy-Datei einlesen</Button>
           <Button small onClick={() => setAdding(true)}>+ Training</Button>
         </div>
-        <input ref={file} type="file" accept=".csv,text/csv,text/comma-separated-values" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
+        {hevy.input}
       </div>
       {msg && <p className={cx('rounded-xl px-3 py-2 text-sm', msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{msg.text}</p>}
 

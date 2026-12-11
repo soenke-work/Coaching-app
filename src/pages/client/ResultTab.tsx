@@ -83,7 +83,7 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           </div>
         </Card>
       )}
-      {goal && <GoalHero plan={goal} goal={client.goal} showCost={false} action={<Link to={`/klient/${client.id}/ziel`} className="text-sm font-medium text-brand-700">Ziel-Planer →</Link>} />}
+      {goal && <GoalHero plan={goal} goal={client.goal} showCost={false} action={<Link to={`/klient/${client.id}/ziel`} className="text-sm font-medium text-brand-700">Plan →</Link>} />}
       <Warnings items={r.warnings} />
 
       <div className="grid gap-4 lg:grid-cols-3">

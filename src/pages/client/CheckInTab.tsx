@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, Bar } from 'recharts';
 import { db, deleteCheckIn, newId, saveCheckIn, saveClient, savePhase, saveWorkouts, todayIso } from '../../data/db';
 import { addDays, checkInSchedule, checkInSignals, type Schedule } from '../../lib/coaching';
@@ -13,6 +13,7 @@ import type { TabProps } from './shared';
 import { evaluateWeeks } from '../../lib/weeks';
 import { stepMiss, stepTargetAt } from '../../lib/steps';
 import { ReportCard } from './Reports';
+import { useHevyImport } from './useHevyImport';
 import { NOT_FILLED } from '../../ui/IntakeButtons';
 import { PdfShareButton } from '../../ui/PdfShare';
 import { errorText } from '../../ui/staleChunk';
@@ -202,7 +203,7 @@ function StepMissCard({ miss, onSet }: { miss: NonNullable<ReturnType<typeof ste
     <Card title={<>🚶 Schritte 2 Wochen unter Ziel <Why text="Die kcal wurden mit den Schritten zu Beginn gerechnet. Unter dem Ziel zu bleiben heißt: Der zusätzliche Verbrauch fehlt, der Plan funktioniert aber trotzdem, nur langsamer. Läuft der Klient weniger als zu Beginn, wird das Defizit kleiner. Das zeigen dann auch die nächsten Check-ins (Gewichtsverlauf)." /></>}>
       <p className="tabular text-sm">Ø <b>{n0(miss.avg)}</b> statt {n0(miss.target)} pro Tag. Das sind ca. <b>{n0(miss.missedKcal)} kcal</b> weniger Verbrauch als mit Ziel.</p>
       {miss.belowStartKcal != null && <p className="mt-1 text-sm text-amber-800">Weniger als zu Beginn ({n0(miss.base!)}): Das Defizit ist ca. {n0(miss.belowStartKcal)} kcal kleiner als geplant.</p>}
-      <p className="mt-2 text-sm text-slate-600">Möglichkeiten: ansprechen und dranbleiben · Schritt-Ziel senken · kcal anpassen (Phasen-Tab).</p>
+      <p className="mt-2 text-sm text-slate-600">Möglichkeiten: ansprechen und dranbleiben · Schritt-Ziel senken · kcal anpassen (Tab Plan).</p>
       {edit ? (
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <Field label="Neues Schritt-Ziel" info="Gilt ab sofort, ohne schrittweise Steigerung. Wieder automatisch: im Profil das Feld leeren."><NumInput step="int" value={val} onChange={setVal} unit="Schritte" /></Field>
@@ -357,6 +358,8 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
   const miss = useMemo(() => stepMiss(weeks.map(w => ({ c: w.c, target: w.targetSteps })), full.steps, full.cur.weightKg, client.profile.heightCm, cfg),
     [weeks, full.steps, full.cur.weightKg, client.profile.heightCm, cfg]);
   const so = full.stepOption;
+  const hevyImp = useHevyImport(client.id);
+  const trainDays = useMemo(() => trainingOverview(workouts, client.training).filter(d => d.active), [workouts, client.training]);
 
   if (editing) return <CheckInForm key={editing.id} initial={editing} notice={notice} workouts={pendingWorkouts} onDone={() => { setEditing(null); setNotice(undefined); setPendingWorkouts(undefined); }} cycle={client.profile.cycleTracking} />;
 
@@ -372,12 +375,15 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" small onClick={() => setSending(s => !s)}>📤 Wochen-Bogen senden</Button>
           <Button variant="secondary" small onClick={() => fileInput.current?.click()}>📥 Check-in aus PDF</Button>
+          <Button variant="secondary" small onClick={hevyImp.open}>📥 Hevy-Datei</Button>
           {checkIns.length > 0 && <Button variant="secondary" small onClick={() => setReporting(r => !r)}>📊 Bericht</Button>}
           <Button small onClick={startNew}>+ Check-in</Button>
         </div>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
       </div>
+      {hevyImp.input}
       {importError && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{importError}</p>}
+      {hevyImp.msg && <p className={cx('rounded-xl px-3 py-2 text-sm', hevyImp.msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{hevyImp.msg.text}</p>}
       <RhythmBar client={client} schedule={schedule} editing={editRhythm} setEditing={setEditRhythm} onSend={() => setSending(true)} />
       {signals.length > 0 && (
         <Card title={<>⚠️ Warnsignale <Why text="Hinweise aus den letzten Check-ins, keine Diagnose. Sie verschwinden, sobald die Werte wieder im Rahmen sind. Grenzen und Hintergründe: Methodik, Abschnitt 9." /></>}>
@@ -453,8 +459,23 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
           {adherence && !(suggestion && suggestion.kcalChange !== 0) && <p className="mt-2 text-sm text-rose-700">⚠️ {adherence}</p>}
         </Card>
       )}
+      {trainDays.length > 0 && (
+        <Card title="Trainingsziele bis zum nächsten Check-in" info="Das Ziel für jeden Satz (kg × Wiederholungen) nach doppelter Progression, berechnet aus dem letzten Training. Genau so steht es im Wochen-Bogen. Verlauf je Übung und Wiederholungsbereiche im Tab Training.">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {trainDays.map(d => (
+              <div key={d.day} className="rounded-xl bg-slate-50 px-3 py-2">
+                <div className="text-sm font-semibold">{d.day} <span className="font-normal text-slate-500">· zuletzt {fmtDate(d.lastStart.slice(0, 10))}</span></div>
+                <ul className="mt-1 space-y-0.5 text-sm">
+                  {d.exercises.map(e => <li key={e.exercise} className="flex justify-between gap-3"><span className="min-w-0 truncate">{e.exercise}</span><span className="tabular shrink-0 text-slate-700">{e.targets.map(fmtTarget).join(' / ')}</span></li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <Link to={`/klient/${client.id}/training`} className="mt-2 inline-block text-sm font-medium text-brand-700">Verlauf je Übung →</Link>
+        </Card>
+      )}
       {waterHint && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">ℹ️ Gewicht gestiegen in der Lutealphase: wahrscheinlich Wassereinlagerung.</p>}
-      {!activePhase && checkIns.length > 0 && <p className="text-sm text-slate-500">Für Soll/Ist-Vergleich und Anpassungsvorschläge unter „Ergebnis“ eine Phase starten.</p>}
+      {!activePhase && checkIns.length > 0 && <p className="text-sm text-slate-500">Für Soll/Ist-Vergleich und Anpassungsvorschläge unter „Plan“ den Plan oder unter „Übersicht“ eine Phase starten.</p>}
 
       {checkIns.length === 0 ? <Empty>Noch keine Check-ins. Wöchentlich eintragen: Gewicht (am besten 7 Tageswerte) und Ø Kalorien.</Empty> : <>
         <Card title={<>Gewicht <Why text="Linie: 7-Tage-Schnitt pro Woche. Fläche: niedrigster bis höchster Tageswert. Gestrichelt: Soll-Verlauf der aktiven Phase." /></>}>
