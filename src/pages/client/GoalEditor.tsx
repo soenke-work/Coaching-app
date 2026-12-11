@@ -94,18 +94,6 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
               {g.gainMode === 'kg' && <div className="mt-2 max-w-48"><NumInput value={g.gainKg} onChange={v => up({ gainKg: v })} unit="kg" /></div>}
             </Field>
           )}
-          {(dirs.has('muskel') || dirs.has('zunehmen')) && (
-            <Field label="Ende bei" group>
-              <Segmented value={g.endMode ?? 'offen'} onChange={v => up({ endMode: v })} options={[{ value: 'offen', label: 'Wie es kommt' }, { value: 'kfa', label: 'KFA' }, { value: 'kg', label: 'Gewicht' }]} />
-              {g.endMode === 'kfa' && <div className="mt-2 max-w-48"><NumInput value={g.endBfPct} onChange={v => up({ endBfPct: v })} unit="% KFA" /></div>}
-              {g.endMode === 'kg' && <div className="mt-2 max-w-48"><NumInput value={g.endWeightKg} onChange={v => up({ endWeightKg: v })} unit="kg" /></div>}
-              <p className="mt-2 text-xs text-slate-500">
-                {g.endMode === 'kfa' || g.endMode === 'kg'
-                  ? 'Die App plant am Ende einen Abschluss-Cut ein, damit der Endpunkt erreicht ist (bei festem Zeitraum genau zum Ende).'
-                  : `Der Plan endet dort, wo er gerade ist (beim Lean Bulk bis ca. ${defaultConfig.plan.corridor.lean.ceiling[sex ?? 'm']} % KFA). Für ein Ende in Form z. B. ${defaultConfig.plan.corridor.lean.floor[sex ?? 'm']} % KFA eintragen.`}
-              </p>
-            </Field>
-          )}
         </Step>
 
         <Step n={3} title="Bis wann?">
@@ -126,6 +114,19 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
               {showWishes.map(w => <Chip key={w.id} on={wishes.has(w.id)} onClick={() => toggleWish(w.id)}>{w.label}</Chip>)}
             </div>
             {showWishes.filter(w => wishes.has(w.id)).map(w => <p key={w.id} className="text-xs text-slate-500"><b>{w.label}:</b> {w.hint}</p>)}
+          </Step>
+        )}
+
+        {(dirs.has('muskel') || dirs.has('zunehmen')) && (
+          <Step n={showWishes.length > 0 ? 5 : 4} title="Wo soll es enden? (optional)">
+            <Segmented value={g.endMode ?? 'offen'} onChange={v => up({ endMode: v })} options={[{ value: 'offen', label: 'Wie es kommt' }, { value: 'kfa', label: 'KFA' }, { value: 'kg', label: 'Gewicht' }]} />
+            {g.endMode === 'kfa' && <div className="max-w-48"><NumInput value={g.endBfPct} onChange={v => up({ endBfPct: v })} unit="% KFA" /></div>}
+            {g.endMode === 'kg' && <div className="max-w-48"><NumInput value={g.endWeightKg} onChange={v => up({ endWeightKg: v })} unit="kg" /></div>}
+            <p className="text-xs text-slate-500">
+                {g.endMode === 'kfa' || g.endMode === 'kg'
+                  ? 'Die App plant am Ende einen Abschluss-Cut ein, damit der Endpunkt erreicht ist (bei festem Zeitraum genau zum Ende).'
+                  : `Der Plan endet dort, wo er gerade ist (beim Lean Bulk bis ca. ${defaultConfig.plan.corridor.lean.ceiling[sex ?? 'm']} % KFA). Für ein Ende in Form z. B. ${defaultConfig.plan.corridor.lean.floor[sex ?? 'm']} % KFA eintragen.`}
+              </p>
           </Step>
         )}
 
