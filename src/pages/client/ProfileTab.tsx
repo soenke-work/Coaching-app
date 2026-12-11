@@ -8,6 +8,7 @@ import { todayIso } from '../../data/db';
 import { cardioOptions } from '../ClientForm';
 import type { TabProps } from './shared';
 import { useState } from 'react';
+import { ReportCard } from './Reports';
 
 export function download(filename: string, data: string, type = 'application/json') {
   const blob = new Blob([data], { type });
@@ -18,7 +19,9 @@ export function download(filename: string, data: string, type = 'application/jso
 
 const yn = (b?: boolean) => (b == null ? '–' : b ? 'Ja' : 'Nein');
 
-export default function ProfileTab({ client }: TabProps) {
+export default function ProfileTab(props: TabProps) {
+  const { client } = props;
+  const [finalReport, setFinalReport] = useState(false);
   const nav = useNavigate();
   const p = client.profile;
   const [notes, setNotes] = useState(client.notes ?? '');
@@ -64,17 +67,21 @@ export default function ProfileTab({ client }: TabProps) {
           {ending && (
             <div className="mt-2 flex flex-wrap items-end gap-2">
               <div className="w-44"><Field label="Coaching beendet am"><TextInput type="date" value={endDate} onChange={setEndDate} /></Field></div>
-              <Button small onClick={async () => { await saveClient({ ...client, endedAt: endDate }); setEnding(false); }}>Speichern</Button>
+              <Button small onClick={async () => { await saveClient({ ...client, endedAt: endDate }); setEnding(false); if (props.checkIns.length) setFinalReport(true); }}>Speichern</Button>
             </div>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             {client.endedAt
-              ? <Button small variant="secondary" onClick={() => saveClient({ ...client, endedAt: undefined })}>Coaching wieder aufnehmen</Button>
+              ? <>
+                  {props.checkIns.length > 0 && <Button small onClick={() => setFinalReport(r => !r)}>📄 Abschlussbericht</Button>}
+                  <Button small variant="secondary" onClick={() => saveClient({ ...client, endedAt: undefined })}>Coaching wieder aufnehmen</Button>
+                </>
               : <Button small variant="secondary" onClick={() => setEnding(e => !e)}>Coaching beenden</Button>}
             <Button small variant="secondary" onClick={exp}>Daten exportieren (JSON)</Button>
             <Button small variant="danger" onClick={del}>Klient komplett löschen</Button>
           </div>
         </Card>
+        {finalReport && <ReportCard {...props} mode="abschluss" onClose={() => setFinalReport(false)} />}
         <Card title="Notizen">
           <TextArea rows={5} value={notes} onChange={setNotes} />
           <Button small className="mt-2" onClick={() => saveClient({ ...client, notes })} disabled={notes === (client.notes ?? '')}>Speichern</Button>

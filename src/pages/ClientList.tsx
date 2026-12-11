@@ -6,7 +6,7 @@ import { computeAll, fmtDate } from '../data/compute';
 import { phaseConfig, daysBetween } from '../lib/engine';
 import { checkInSchedule, checkInSignals, deleteFrom, INACTIVE_DAYS, type Schedule, type Signal } from '../lib/coaching';
 import { trainingOverview } from '../lib/training';
-import { REPORT_WEEKS } from '../lib/reportPdf';
+import { quarterDue } from '../lib/reports';
 import type { ClientRecord, PhaseRecord } from '../data/types';
 import { Button, Card, Empty, TextInput, cx } from '../ui/kit';
 import { useConfig, useSettings } from '../ui/hooks';
@@ -70,9 +70,8 @@ export default function ClientList() {
         const age = daysBetween(lastW.slice(0, 10), today);
         if (ws.some(w => w.source === 'hevy') && age > 8 && age < INACTIVE_DAYS) row.hevyStale = Math.round(age);
       }
-      // Quartalsbericht alle 12 Wochen (ab erstem Check-in bzw. letztem Bericht)
-      const repRef = c.reportSentAt ?? cis[0]?.date;
-      if (repRef && cis.length >= 4 && daysBetween(repRef, today) >= REPORT_WEEKS * 7) row.reportDue = true;
+      // Quartalsbericht: Quartale (12 Wochen) ab dem ersten Check-in
+      if (quarterDue(cis[0]?.date, c.reportSentFor, today)) row.reportDue = true;
       if (c.endedAt) row.delFrom = deleteFrom(c.endedAt, settings?.retention);
       const since = lastDate ? daysBetween(lastDate, today) : daysBetween(new Date(c.createdAt).toISOString().slice(0, 10), today);
       if (!c.endedAt && since >= INACTIVE_DAYS) row.inactiveDays = Math.round(since);
