@@ -126,9 +126,9 @@ async function syncOnce() {
 
 function hasNewer(a: ExportData, b: ExportData) {
   const idx = (rows: { id: string; updatedAt: number }[]) => new Map(rows.map(r => [r.id, r.updatedAt]));
-  for (const k of ['clients', 'checkIns', 'phases', 'settings'] as const) {
+  for (const k of ['clients', 'checkIns', 'phases', 'settings', 'workouts'] as const) {
     const m = idx(b[k] ?? []);
-    for (const r of a[k]) { const t = m.get(r.id); if (t == null || t < r.updatedAt) return true; }
+    for (const r of a[k] ?? []) { const t = m.get(r.id); if (t == null || t < r.updatedAt) return true; }
   }
   return false;
 }

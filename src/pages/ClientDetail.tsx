@@ -7,6 +7,7 @@ import { Button, Empty, cx, n1 } from '../ui/kit';
 import ResultTab from './client/ResultTab';
 import GoalTab from './client/GoalTab';
 import CheckInTab from './client/CheckInTab';
+import TrainingTab from './client/TrainingTab';
 import PhasesTab from './client/PhasesTab';
 import ProfileTab from './client/ProfileTab';
 import PdfTab from './client/PdfTab';
@@ -14,6 +15,7 @@ import PdfTab from './client/PdfTab';
 const tabs = [
   { path: '', label: 'Ergebnis' },
   { path: 'checkins', label: 'Check-ins' },
+  { path: 'training', label: 'Training' },
   { path: 'ziel', label: 'Ziel-Planer' },
   { path: 'phasen', label: 'Phasen' },
   { path: 'pdf', label: 'PDF' },
@@ -58,6 +60,7 @@ export default function ClientDetail() {
       <Routes>
         <Route index element={<ResultTab {...props} />} />
         <Route path="checkins" element={<CheckInTab {...props} />} />
+        <Route path="training" element={<TrainingTab {...props} />} />
         <Route path="ziel" element={<GoalTab {...props} />} />
         <Route path="phasen" element={<PhasesTab {...props} />} />
         <Route path="pdf" element={<PdfTab {...props} />} />

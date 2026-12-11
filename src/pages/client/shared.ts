@@ -1,4 +1,4 @@
-import type { CheckInRecord, ClientRecord, PhaseRecord } from '../../data/types';
+import type { CheckInRecord, ClientRecord, PhaseRecord, WorkoutRecord } from '../../data/types';
 import type { FullResult } from '../../data/compute';
 import type { EngineConfig } from '../../lib/engine';
 
@@ -6,6 +6,7 @@ export interface TabProps {
   client: ClientRecord;
   checkIns: CheckInRecord[];
   phases: PhaseRecord[];
+  workouts: WorkoutRecord[];
   full: FullResult;
   cfg: EngineConfig;
 }

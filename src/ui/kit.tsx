@@ -54,10 +54,10 @@ export function Field({ label, hint, children, className, group }: { label: stri
   );
 }
 
-const inputCls = 'w-full rounded-xl border-0 bg-slate-50 px-3 py-2.5 ring-1 ring-slate-300 focus:bg-card focus:ring-2 focus:ring-brand-600 outline-none';
+export const inputCls = 'w-full rounded-xl border-0 bg-slate-50 px-3 py-2.5 ring-1 ring-slate-300 focus:bg-card focus:ring-2 focus:ring-brand-600 outline-none';
 
-export function TextInput({ value, onChange, placeholder, type = 'text' }: { value?: string; onChange: (v: string) => void; placeholder?: string; type?: string }) {
-  return <input type={type} className={inputCls} value={value ?? ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />;
+export function TextInput({ value, onChange, placeholder, type = 'text', list }: { value?: string; onChange: (v: string) => void; placeholder?: string; type?: string; list?: string }) {
+  return <input type={type} list={list} className={inputCls} value={value ?? ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} />;
 }
 
 export function TextArea({ value, onChange, placeholder, rows = 2 }: { value?: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {

@@ -120,10 +120,22 @@ export default function Methodik() {
         <ul className="list-disc space-y-1 pl-5 text-sm">
           <li>Weicht die Wochenrate {c.adjust.minWeeksOffTrack} Wochen in Folge um mehr als {c.adjust.toleranceRatePct.toLocaleString('de-DE')} %-Punkte vom Soll ab, wird eine Anpassung vorgeschlagen: Differenz × {c.kcalPerKg} ÷ 7, maximal ±{c.adjust.maxStepKcal} kcal pro Schritt. Kürzungen kommen zu ⅔ aus Kohlenhydraten und zu ⅓ aus Fett (nie unter die Untergrenze), Erhöhungen nur aus Kohlenhydraten. Du bestätigst jede Anpassung selbst.</li>
           <li><b>Wochenziele</b> je Check-in <b>[Praxis-Richtwerte]</b>: Gewicht innerhalb der Toleranz (doppelt = knapp), kcal ±5 % (±10 % knapp), Protein ab 90 % (80 %), Schritte ab 90 % (75 %), Training wie geplant (eine Einheit weniger = knapp). Liegen die kcal 2 Wochen in Folge mehr als 10 % neben dem Ziel, weist die App darauf hin, erst die Umsetzung zu besprechen statt weiter anzupassen – der adaptive Verbrauch rechnet ohnehin mit den echten kcal.</li>
+          <li><b>Messwoche</b> <b>[Praxis]</b>: Umfänge und KFA nur etwa alle 4 Wochen abfragen. Wöchentliche Änderungen (oft unter 0,5 cm) liegen im Bereich des Messfehlers beim Maßband (ca. 0,5–1 cm) bzw. bei Caliper und BIA (2–5 %-Punkte); über 4 Wochen ist ein echter Trend eher sichtbar. Gewicht dagegen täglich, als Wochenschnitt. Die App schaltet die Messwoche beim Senden automatisch ein, wenn seit 25 Tagen nichts gemessen wurde.</li>
           <li><b>Wochen-Bogen (PDF)</b> <b>[Modell]</b>: Ø Kalorien und Ø Protein kommen aus den Tageswerten. Ist an einem Tag nur „Ziel eingehalten“ angehakt, rechnet die App dort mit dem Zielwert; Tage ohne Angabe fallen raus. Selbstangaben zur Ernährung liegen erfahrungsgemäß eher zu niedrig <b>[Studie]</b>, deshalb zeigt die App beim Einlesen, wie viele Tage geschätzt oder leer waren. Gewicht: Mittel der eingetragenen Morgenwerte.</li>
           <li>Warnungen bei: Kalorien unter BMR, KFA unter {c.lowBf.m}/{c.lowBf.f} %, Fett unter der Untergrenze, Vorerkrankungen, Medikamenten, Schwangerschaft, Essstörung, Alter unter 18. Hinweis (keine Warnung), wenn ein manueller harter Cut deutlich über der Alpert-Grenze liegt.</li>
         </ul>
       </Card>
+      <Card title="10. Training & Progression">
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          <li><b>Quelle:</b> Hevy-Export (CSV, eine Zeile pro Satz), der Wochen-Bogen oder Eintrag von Hand. Beim Einlesen zählen nur Trainings, die noch nicht gespeichert sind (Startzeit + Name). Aufwärm- und Dropsätze zählen nicht für den Fortschritt.</li>
+          <li><b>Getrennt nach Trainingstag:</b> Dieselbe Übung wird pro Tag (Name des Workouts, z. B. „Push“) und pro Satz verglichen, weil Reihenfolge und Vorermüdung die Leistung verändern <b>[Studie]</b> (Simão 2012: Übungsreihenfolge). „(copy)“ im Namen wird ignoriert. Trainingstage ohne Training in den letzten 35 Tagen gelten als früherer Plan.</li>
+          <li><b>Doppelte Progression je Satz</b> <b>[Praxis]</b>: gleiches Gewicht und eine Wiederholung mehr, bis der Satz das obere Ende des Bereichs erreicht; dann das nächste Gewicht ab dem unteren Ende. Die nächste Stufe kommt aus dem eigenen Verlauf (Maschinen-Stufen), sonst +2,5 kg (unter 10 kg: +1 kg). Ohne Gewicht: eine Wiederholung mehr. Standard 6–10 Wiederholungen, je Klient und Übung änderbar.</li>
+          <li><b>Wiederholungsbereich:</b> Für den Muskelaufbau sind etwa 6–30 Wiederholungen ähnlich wirksam, wenn die Sätze nah am Muskelversagen sind <b>[Studie]</b> (Schoenfeld 2017, 2021). Niedrigere Bereiche sind etwas kraftbetonter, höhere schonen Gelenke bei schweren Übungen <b>[Praxis]</b>.</li>
+          <li><b>Steigt / stagniert:</b> Vergleich über das geschätzte 1RM des besten Arbeitssatzes (Epley: kg × (1 + Wdh./30)) <b>[Modell]</b>, nur als Vergleichswert zwischen Einheiten. Stagniert = die letzten 3 Einheiten nicht besser als die 3 davor; fällt = letzte Einheit über 5 % darunter. Ein Hinweis fürs Gespräch, keine automatische Änderung: Schlaf, Kaloriendefizit, Technik oder Erholung können dahinterstecken.</li>
+        </ul>
+        <Src>Schoenfeld et al. 2017, J Strength Cond Res (Lasten-Metaanalyse) · Schoenfeld et al. 2021, Sports (Wiederholungsbereiche) · Simão et al. 2012, Sports Med (Übungsreihenfolge) · Epley 1985 (1RM-Schätzung).</Src>
+      </Card>
+
     </div>
   );
 }

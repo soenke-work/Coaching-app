@@ -65,3 +65,25 @@ describe('Wochen-Check-in-PDF', () => {
     expect(pdfKind((await readPdf(await generateIntakePdf())).keywords)).toBe('fragebogen');
   });
 });
+
+describe('Wochen-Bogen mit Training und Messwoche', () => {
+  const training = [{ day: 'Push', exercises: [{ exercise: 'Seitheben (Maschine)', target: '32,5 × 7 / 30 × 8', sets: 2 }, { exercise: 'Klimmzug', target: '9 Wdh.', sets: 1 }] }];
+  it('Trainingssätze ausfüllen und einlesen', async () => {
+    const pdf = await PDFDocument.load(await generateCheckInPdf({ ...sheet, training, measure: false }));
+    const f = pdf.getForm();
+    f.getTextField('tr_0_0').setText('32,5 x 7');
+    f.getTextField('tr_0_1').setText('30x8');
+    f.getTextField('tr_1_0').setText('10');
+    expect(() => f.getTextField('taille')).toThrow();
+    const r = await parseCheckInPdf(await pdf.save());
+    expect(r.training).toEqual([
+      { day: 'Push', exercise: 'Seitheben (Maschine)', sets: [{ kg: 32.5, reps: 7 }, { kg: 30, reps: 8 }] },
+      { day: 'Push', exercise: 'Klimmzug', sets: [{ reps: 10 }] },
+    ]);
+  });
+  it('mit Hevy nur Ziele, keine Felder', async () => {
+    const pdf = await PDFDocument.load(await generateCheckInPdf({ ...sheet, training, hevy: true }));
+    expect(pdf.getForm().getFields().some(x => x.getName().startsWith('tr_'))).toBe(false);
+    expect(pdf.getForm().getTextField('taille')).toBeTruthy();
+  });
+});

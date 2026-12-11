@@ -19,6 +19,7 @@ export function useClientData(id: string | undefined) {
     if (!client || client.deletedAt) return null;
     const checkIns = (await db.checkIns.where('clientId').equals(id).toArray()).filter(c => !c.deletedAt).sort((a, b) => a.date.localeCompare(b.date));
     const phases = (await db.phases.where('clientId').equals(id).toArray()).filter(p => !p.deletedAt).sort((a, b) => a.startDate.localeCompare(b.startDate));
-    return { client, checkIns, phases };
+    const workouts = (await db.workouts.where('clientId').equals(id).toArray()).filter(w => !w.deletedAt).sort((a, b) => a.start.localeCompare(b.start));
+    return { client, checkIns, phases, workouts };
   }, [id]);
 }

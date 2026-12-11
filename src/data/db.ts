@@ -1,11 +1,12 @@
 import Dexie, { type Table } from 'dexie';
-import type { CheckInRecord, ClientRecord, LocalSecret, PhaseRecord, SettingsRecord } from './types';
+import type { CheckInRecord, ClientRecord, LocalSecret, PhaseRecord, SettingsRecord, WorkoutRecord } from './types';
 
 export class CoachDB extends Dexie {
   clients!: Table<ClientRecord, string>;
   checkIns!: Table<CheckInRecord, string>;
   phases!: Table<PhaseRecord, string>;
   settings!: Table<SettingsRecord, string>;
+  workouts!: Table<WorkoutRecord, string>;
   local!: Table<LocalSecret, string>;
   constructor() {
     super('coaching-app');
@@ -15,6 +16,9 @@ export class CoachDB extends Dexie {
       phases: 'id, clientId, startDate, updatedAt, deletedAt',
       settings: 'id, updatedAt',
       local: 'id',
+    });
+    this.version(2).stores({
+      workouts: 'id, clientId, start, updatedAt, deletedAt',
     });
   }
 }
@@ -33,6 +37,23 @@ export const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export async function saveClient(c: ClientRecord) { await db.clients.put({ ...c, updatedAt: now() }); notify(); }
 export async function saveCheckIn(c: CheckInRecord) { await db.checkIns.put({ ...c, updatedAt: now() }); notify(); }
+/** Trainings speichern; schon vorhandene (gleiche id) bleiben unverändert, außer replace. Gibt die Anzahl neuer zurück. */
+export async function saveWorkouts(ws: WorkoutRecord[], opts: { replace?: boolean } = {}) {
+  let added = 0;
+  await db.transaction('rw', db.workouts, async () => {
+    for (const w of ws) {
+      const cur = await db.workouts.get(w.id);
+      if (cur && !cur.deletedAt && !opts.replace) continue;
+      if (!cur || cur.deletedAt) added++;
+      await db.workouts.put({ ...w, deletedAt: undefined, updatedAt: now() });
+    }
+  });
+  notify();
+  return added;
+}
+export async function deleteWorkout(id: string) {
+  await db.workouts.put({ id, clientId: '', key: '', day: '', start: '', source: 'manuell', sets: [], updatedAt: now(), deletedAt: now() }); notify();
+}
 export async function savePhase(p: PhaseRecord) { await db.phases.put({ ...p, updatedAt: now() }); notify(); }
 export async function saveSettings(s: Partial<SettingsRecord>) {
   const cur = (await db.settings.get('settings')) ?? { id: 'settings', updatedAt: 0 };
@@ -51,7 +72,9 @@ export async function deletePhase(id: string) {
 /** Klient komplett löschen inkl. aller Check-ins und Phasen. Personendaten werden überschrieben. */
 export async function deleteClientCompletely(id: string) {
   const t = now();
-  await db.transaction('rw', db.clients, db.checkIns, db.phases, async () => {
+  await db.transaction('rw', [db.clients, db.checkIns, db.phases, db.workouts], async () => {
+    const ws = await db.workouts.where('clientId').equals(id).primaryKeys();
+    for (const wid of ws) await db.workouts.put({ id: wid, clientId: '', key: '', day: '', start: '', source: 'manuell', sets: [], updatedAt: t, deletedAt: t });
     const cis = await db.checkIns.where('clientId').equals(id).primaryKeys();
     for (const cid of cis) await db.checkIns.put({ id: cid, clientId: '', date: '', updatedAt: t, deletedAt: t });
     const ps = await db.phases.where('clientId').equals(id).toArray();
@@ -69,6 +92,8 @@ export interface ExportData {
   checkIns: CheckInRecord[];
   phases: PhaseRecord[];
   settings: SettingsRecord[];
+  /** ab App-Version mit Training; ältere Sicherungen haben es nicht */
+  workouts?: WorkoutRecord[];
 }
 
 export async function exportAll(): Promise<ExportData> {
@@ -76,6 +101,7 @@ export async function exportAll(): Promise<ExportData> {
     app: 'coaching-app', version: 1, exportedAt: new Date().toISOString(),
     clients: await db.clients.toArray(), checkIns: await db.checkIns.toArray(),
     phases: await db.phases.toArray(), settings: await db.settings.toArray(),
+    workouts: await db.workouts.toArray(),
   };
 }
 
@@ -86,16 +112,18 @@ export async function exportClient(id: string) {
     client: await db.clients.get(id),
     checkIns: (await db.checkIns.where('clientId').equals(id).toArray()).filter(c => !c.deletedAt),
     phases: (await db.phases.where('clientId').equals(id).toArray()).filter(p => !p.deletedAt),
+    workouts: (await db.workouts.where('clientId').equals(id).toArray()).filter(w => !w.deletedAt),
   };
 }
 
 /** Zusammenführen: pro Datensatz gewinnt der neuere Stand. Gibt die Anzahl geänderter Datensätze zurück. */
 export async function mergeData(data: Omit<ExportData, 'app' | 'version' | 'exportedAt'>, opts: { silent?: boolean } = {}): Promise<number> {
   let changed = 0;
-  await db.transaction('rw', [db.clients, db.checkIns, db.phases, db.settings], async () => {
+  await db.transaction('rw', [db.clients, db.checkIns, db.phases, db.settings, db.workouts], async () => {
     const pairs: [Table<{ id: string; updatedAt: number }, string>, { id: string; updatedAt: number }[]][] = [
       [db.clients as never, data.clients ?? []], [db.checkIns as never, data.checkIns ?? []],
       [db.phases as never, data.phases ?? []], [db.settings as never, data.settings ?? []],
+      [db.workouts as never, data.workouts ?? []],
     ];
     for (const [table, rows] of pairs) {
       for (const r of rows) {

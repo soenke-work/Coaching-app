@@ -5,6 +5,7 @@
  */
 import type { CheckInRecord } from '../data/types';
 import { buildFormPdf, num, parseDate, readPdf, scale5, type Section } from './pdfForm';
+import { parseSetText, type SetResult } from './training';
 
 export const CHECKIN_VERSION = 1;
 export const CHECKIN_KEYWORD = `coaching-checkin-v${CHECKIN_VERSION}`;
@@ -32,7 +33,17 @@ export interface WeekSheetInput {
   goals?: WeekGoals;
   note?: string;
   cycle?: boolean;
+  /** Messwoche: Umfänge und Körperfett abfragen (Standard: ja) */
+  measure?: boolean;
+  /** Trainingsziele je Trainingstag */
+  training?: { day: string; exercises: { exercise: string; target: string; sets: number }[] }[];
+  /** Klient nutzt Hevy: Trainings-Tabelle nur optional */
+  hevy?: boolean;
 }
+
+/** Text ↔ base64url (für die Zuordnung der Trainingsfelder in den PDF-Stichwörtern) */
+const toB64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromB64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
 
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const addDays = (iso: string, d: number) => new Date(Date.parse(iso) + d * 864e5).toISOString().slice(0, 10);
@@ -101,9 +112,27 @@ function sheetSections(x: WeekSheetInput): Section[] {
     { value: 'menstruation', label: 'Periode' }, { value: 'follikel', label: 'Nach der Periode' }, { value: 'eisprung', label: 'Eisprung' }, { value: 'luteal', label: '2. Hälfte (vor der Periode)' },
   ] }]);
   out.push({ title: 'Diese Woche', rows: week });
+  if (x.training?.some(d => d.exercises.length)) {
+    const rows: Section['rows'] = [[{ kind: 'para', text: x.hevy
+      ? 'Deine Ziele für jeden Satz einzeln (kg x Wiederholungen). Du trackst mit Hevy: Schick mir vor dem Check-in einfach deinen Hevy-Export (Profil > Einstellungen > Daten exportieren), eintragen musst du hier nichts.'
+      : 'Ziel für jeden Satz einzeln. Trag ein, was du geschafft hast, z. B. „32,5 x 7“ (kg x Wiederholungen); ohne Gewicht nur die Wiederholungen. Nur Arbeitssätze, kein Aufwärmen.' }]];
+    let start = 0;
+    for (const d of x.training) {
+      if (!d.exercises.length) continue;
+      rows.push([{ kind: 'note', text: d.day }]);
+      rows.push([{ kind: 'workout', name: 'tr', start, rows: d.exercises.map(e => ({ label: e.exercise, target: e.target, sets: x.hevy ? 0 : Math.min(4, Math.max(1, e.sets)) })) }]);
+      start += d.exercises.length;
+    }
+    out.push({ title: 'Training', rows });
+  }
+  if (x.measure === false) {
+    out.push({ title: 'Wie lief die Woche?', rows: [[{ kind: 'text', name: 'notiz', label: 'Was lief gut, was war schwer? Fragen an mich?', w: 4, lines: 4 }]] });
+    return out;
+  }
   out.push({
-    title: 'Messungen (optional)',
+    title: 'Messungen (alle 4 Wochen)',
     rows: [
+      [{ kind: 'para', text: 'Diese Woche bitte messen: morgens nüchtern, entspannt stehen, Maßband waagerecht und immer an derselben Stelle.' }],
       [{ kind: 'text', name: 'taille', label: 'Taille (Bauchnabel)', unit: 'cm' }, { kind: 'text', name: 'huefte', label: 'Hüfte', unit: 'cm' }, { kind: 'text', name: 'brust', label: 'Brust', unit: 'cm' }, { kind: 'text', name: 'hals', label: 'Hals', unit: 'cm' }],
       [{ kind: 'text', name: 'arm', label: 'Arm', unit: 'cm' }, { kind: 'text', name: 'oberschenkel', label: 'Oberschenkel', unit: 'cm' }, { kind: 'text', name: 'kfa', label: 'Körperfett', unit: '%' }],
       [{ kind: 'radio', name: 'kfa_methode', label: 'Körperfett gemessen mit', options: [
@@ -122,6 +151,8 @@ export function checkInFileName(clientName: string, checkInDate: string) {
 
 export function generateCheckInPdf(x: WeekSheetInput): Promise<Uint8Array> {
   const kw = [CHECKIN_KEYWORD, `client:${x.clientId}`, `checkin:${x.checkInDate}`];
+  const map = (x.training ?? []).flatMap(d => d.exercises.map(e => [d.day, e.exercise, Math.min(4, Math.max(1, e.sets))]));
+  if (map.length && !x.hevy) kw.push(`tr:${toB64(JSON.stringify(map))}`);
   if (x.goals) kw.push(`kcal:${Math.round(x.goals.kcal)}`, `protein:${Math.round(x.goals.proteinG)}`);
   return buildFormPdf({
     coachName: x.coachName,
@@ -141,6 +172,8 @@ export interface CheckInImport {
   clientId?: string;
   /** Felder für den Check-in (ohne id/clientId/updatedAt) */
   draft: Omit<CheckInRecord, 'id' | 'clientId' | 'updatedAt'>;
+  /** eingetragene Trainingssätze je Tag + Übung */
+  training: { day: string; exercise: string; sets: SetResult[] }[];
   warnings: string[];
   filled: number;
 }
@@ -218,8 +251,28 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
   if (v.notiz) draft.note = v.notiz;
   for (const k of Object.keys(draft) as (keyof typeof draft)[]) if (draft[k] === undefined) delete draft[k];
 
+  // Training
+  const training: CheckInImport['training'] = [];
+  const trKw = kw('tr');
+  if (trKw) {
+    try {
+      const map = JSON.parse(fromB64(trKw)) as [string, string, number][];
+      map.forEach(([day, exercise, n], i) => {
+        const sets: SetResult[] = [];
+        for (let k = 0; k < n; k++) {
+          const raw = v[`tr_${i}_${k}`];
+          if (!raw) continue;
+          const st = parseSetText(raw);
+          if (!st || !st.reps || st.reps > 100 || (st.kg != null && st.kg > 500)) warnings.push(`Training ${exercise}, Satz ${k + 1}: „${raw}“ nicht lesbar.`);
+          else sets.push(st);
+        }
+        if (sets.length) training.push({ day, exercise, sets });
+      });
+    } catch { warnings.push('Trainingsfelder konnten nicht zugeordnet werden.'); }
+  }
+
   const filled = Object.keys(v).filter(k => k !== 'datum').length;
-  return { clientId, draft, warnings, filled };
+  return { clientId, draft, warnings, filled, training };
 }
 
 export async function parseCheckInPdf(bytes: ArrayBuffer | Uint8Array): Promise<CheckInImport> {

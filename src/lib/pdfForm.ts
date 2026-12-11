@@ -18,6 +18,8 @@ export type Item =
   | { kind: 'info'; pairs: [string, string][]; cols?: 1 | 2 }
   /** Tabelle zum Ausfüllen: eine Zeile je Eintrag (z. B. Wochentag); Feldname name_spalte_zeile (ab 0) */
   | { kind: 'table'; name: string; rowLabels: string[]; cols: { key: string; label: string; type: 'text' | 'check'; w?: number }[] }
+  /** Trainingsziele: je Übung Ziel + Felder „kg x Wdh.“ je Satz; Feldname name_zeile_satz */
+  | { kind: 'workout'; name: string; start: number; rows: { label: string; target: string; sets: number }[] }
   /** Einwilligung: Häkchen, Text, Datum + Name */
   | { kind: 'consent'; name: string; text: string };
 export type Row = Item[];
@@ -145,6 +147,32 @@ export async function buildFormPdf(opts: {
             cx += cw;
           }
           y -= rowH;
+        });
+        y -= 10;
+        continue;
+      }
+      if (it0.kind === 'workout') {
+        const maxSets = Math.max(...it0.rows.map(r => r.sets), 0);
+        const setW = 62, setsW = maxSets * setW;
+        const nameW = (contentW - setsW) * (maxSets ? 0.52 : 0.45), targetW = contentW - setsW - nameW;
+        const rowLines = it0.rows.map(r => ({ name: wrap(pdfSafe(r.label), font, 9, nameW - 6), target: wrap(pdfSafe(r.target), font, 8.5, targetW - 6) }));
+        const head = () => {
+          need(16);
+          text('Übung', M + 4, y - 9, 8);
+          text('Ziel (kg x Wdh.)', M + nameW, y - 9, 8);
+          for (let k = 0; k < maxSets; k++) text(`Satz ${k + 1}`, M + nameW + targetW + k * setW + 4, y - 9, 8);
+          y -= 14;
+        };
+        head();
+        it0.rows.forEach((r, i) => {
+          const lines = Math.max(rowLines[i].name.length, rowLines[i].target.length);
+          const h = Math.max(22, lines * 11 + 8);
+          if (y - h < M + 20) { newPage(); head(); }
+          if (i % 2 === 0) page.drawRectangle({ x: M, y: y - h, width: contentW, height: h, color: rgb(0.975, 0.98, 0.985) });
+          rowLines[i].name.forEach((l, j) => text(l, M + 4, y - 13 - j * 11, 9, bold, INK));
+          rowLines[i].target.forEach((l, j) => text(l, M + nameW, y - 13 - j * 11, 8.5, font, INK));
+          for (let k = 0; k < r.sets; k++) textField(`${it0.name}_${it0.start + i}_${k}`, M + nameW + targetW + k * setW + 2, y - 18, setW - 6, 14);
+          y -= h;
         });
         y -= 10;
         continue;

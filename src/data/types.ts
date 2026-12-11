@@ -101,6 +101,38 @@ export interface ClientRecord extends SyncBase {
   profile: ClientProfile;
   goal?: GoalSettings;
   notes?: string;
+  training?: TrainingSettings;
+}
+
+/** Einstellungen fürs Krafttraining (Progression) */
+export interface TrainingSettings {
+  /** Wiederholungsbereich für die doppelte Progression, Standard 6–10 */
+  repMin?: number;
+  repMax?: number;
+  /** abweichender Bereich je Übung (Name wie in Hevy) */
+  exerciseReps?: Record<string, [number, number]>;
+}
+
+export type SetType = 'normal' | 'warmup' | 'dropset' | 'failure';
+export interface WorkoutSet {
+  exercise: string;
+  /** Reihenfolge innerhalb der Übung, ab 0 */
+  set: number;
+  type: SetType;
+  kg?: number;
+  reps?: number;
+}
+/** Ein Training (z. B. aus dem Hevy-Export); id = clientId:key, damit doppeltes Einlesen nichts verdoppelt */
+export interface WorkoutRecord extends SyncBase {
+  clientId: string;
+  /** eindeutig je Training, z. B. Startzeit + Name */
+  key: string;
+  /** Trainingstag (Name des Workouts, z. B. „Push“) */
+  day: string;
+  /** Start, lokale Zeit JJJJ-MM-TTTHH:MM */
+  start: string;
+  source: 'hevy' | 'bogen' | 'manuell';
+  sets: WorkoutSet[];
 }
 
 export interface CheckInRecord extends SyncBase {
