@@ -55,9 +55,34 @@ export function wrap(text: string, font: PDFFont, size: number, width: number): 
 
 export { pdfSafe } from './pdfKit';
 
-export async function buildFormPdf(opts: {
+type FormOpts = {
   coachName?: string; title: string; intro?: string; sections: Section[]; keywords: string[]; subject?: string; outro?: string; logo?: string;
-}): Promise<Uint8Array> {
+};
+
+/** Anteil der Seite, ab dem eine letzte Seite als „fast leer“ gilt */
+const NEARLY_EMPTY = 0.3;
+
+export async function buildFormPdf(opts: FormOpts): Promise<Uint8Array> {
+  const normal = await layoutForm(opts, false);
+  // Letzte Seite fast leer: enger setzen; nur übernehmen, wenn dadurch eine Seite wegfällt
+  if (normal.pages > 1 && normal.lastUsed < NEARLY_EMPTY) {
+    const tight = await layoutForm(opts, true);
+    if (tight.pages < normal.pages) return tight.pdf.save();
+    // Seite lässt sich nicht einsparen: früher umbrechen (vor einem Abschnitt oder Trainingstag), damit die letzte Seite nicht fast leer ist
+    for (let k = normal.breaks - 1; k > 0 && k >= normal.breaks - 8; k--) {
+      const r = await layoutForm(opts, false, k);
+      if (r.pages === normal.pages && r.lastUsed >= NEARLY_EMPTY) return r.pdf.save();
+    }
+  }
+  return normal.pdf.save();
+}
+
+async function layoutForm(opts: FormOpts, tight: boolean, breakAt = -1): Promise<{ pdf: PDFDocument; pages: number; lastUsed: number; breaks: number }> {
+  /** mögliche Umbruchstellen (Abschnitt, Zwischenzeile); an Stelle breakAt wird eine neue Seite begonnen */
+  let breaks = 0;
+  const breakPoint = () => { if (breaks++ === breakAt && y < A4.h - M - 1) newPage(); };
+  /** Abstände; im engen Satz kleiner (Feldgrößen bleiben gleich, damit sie auf dem Handy treffbar bleiben) */
+  const G = tight ? { sec: 3, secHead: 23, para: 2, block: 5, radio: 38, textGap: 2, workRow: 24, tableRow: 24 } : { sec: 10, secHead: 26, para: 4, block: 10, radio: 42, textGap: 6, workRow: 26, tableRow: 26 };
   const pdf = await PDFDocument.create();
   pdf.setTitle(opts.title);
   if (opts.subject) pdf.setSubject(opts.subject);
@@ -80,6 +105,8 @@ export async function buildFormPdf(opts: {
     tf.addToPage(page, { x, y: yy, width: w, height: h, font, borderColor: LINE, borderWidth: 0.8, backgroundColor: FIELD_BG });
     tf.setFontSize(multiline ? 9 : 10);
   };
+  /** Zeilen eines Textfelds; mehrzeilige im engen Satz eine Zeile weniger */
+  const lines = (it: { lines?: number }) => { const n = it.lines ?? 1; return tight && n > 2 ? n - 1 : n; };
   /** Kästchen und Auswahlpunkte: 16 pt, damit sie auch auf dem Handy mit dem Finger zu treffen sind */
   const BOX = 16;
 
@@ -91,20 +118,24 @@ export async function buildFormPdf(opts: {
   if (opts.intro) { for (const l of wrap(pdfSafe(opts.intro), font, 9, contentW)) { text(l, M, y, 9); y -= 12; } y -= 6; }
 
   for (const sec of opts.sections) {
-    need(70);
-    y -= 10;
+    breakPoint();
+    // Überschrift nie allein unten auf der Seite: mit der ersten Zeile zusammenhalten
+    // kleine Abschnitte ganz zusammenhalten, sonst wenigstens Überschrift + erste Zeile
+    const whole = sec.rows.reduce((a, r) => a + estimate(r), 0);
+    need(G.sec + G.secHead + (whole <= 170 ? whole : Math.min(estimate(sec.rows[0]), 274)));
+    y -= G.sec;
     page.drawRectangle({ x: M, y: y - 14, width: 3.5, height: 15, color: BRAND });
     text(sec.title, M + 9, y - 12, 12, bold, BRAND);
     page.drawLine({ start: { x: M, y: y - 17 }, end: { x: A4.w - M, y: y - 17 }, thickness: 0.6, color: LINE });
-    y -= 26;
-    for (const row of sec.rows) {
+    y -= G.secHead;
+    for (const [ri, row] of sec.rows.entries()) {
       const it0 = row[0];
-      if (it0.kind === 'note') { need(16); text(it0.text, M, y - 10, 9, bold); y -= 16; continue; }
+      if (it0.kind === 'note') { breakPoint(); need(16 + Math.min(estimate(sec.rows[ri + 1]), 274)); text(it0.text, M, y - 10, 9, bold); y -= 16; continue; }
       if (it0.kind === 'para') {
         const ls = wrap(pdfSafe(it0.text), font, 9, contentW);
         need(ls.length * 12 + 4);
         for (const l of ls) { text(l, M, y - 9, 9, font, INK); y -= 12; }
-        y -= 4;
+        y -= G.para;
         continue;
       }
       if (it0.kind === 'tiles') {
@@ -139,7 +170,7 @@ export async function buildFormPdf(opts: {
         const unit = (contentW - labelW) / tw;
         const heads = it0.cols.map(c => wrap(pdfSafe(c.label), font, 8, (c.w ?? 1) * unit - 4));
         const headH = Math.max(...heads.map(h => h.length)) * 10 + 4;
-        const rowH = 26;
+        const rowH = G.tableRow;
         need(headH + it0.rowLabels.length * rowH + 8);
         let x = M + labelW;
         it0.cols.forEach((c, i) => {
@@ -164,7 +195,7 @@ export async function buildFormPdf(opts: {
           }
           y -= rowH;
         });
-        y -= 10;
+        y -= G.block;
         continue;
       }
       if (it0.kind === 'workout') {
@@ -179,18 +210,21 @@ export async function buildFormPdf(opts: {
           for (let k = 0; k < maxSets; k++) text(`Satz ${k + 1}`, M + nameW + targetW + k * setW + 4, y - 9, 8);
           y -= 14;
         };
+        const heights = rowLines.map(l => Math.max(G.workRow, Math.max(l.name.length, l.target.length) * 11 + 8));
+        const total = heights.reduce((a, b) => a + b, 0);
+        // einen Trainingstag möglichst nicht auf zwei Seiten verteilen
+        if (total <= 260) need(14 + total);
         head();
         it0.rows.forEach((r, i) => {
-          const lines = Math.max(rowLines[i].name.length, rowLines[i].target.length);
-          const h = Math.max(26, lines * 11 + 8);
+          const h = heights[i];
           if (y - h < M + 20) { newPage(); head(); }
           if (i % 2 === 0) page.drawRectangle({ x: M, y: y - h, width: contentW, height: h, color: rgb(0.975, 0.98, 0.985) });
           rowLines[i].name.forEach((l, j) => text(l, M + 4, y - 13 - j * 11, 9, bold, INK));
           rowLines[i].target.forEach((l, j) => text(l, M + nameW, y - 13 - j * 11, 8.5, font, INK));
-          for (let k = 0; k < r.sets; k++) textField(`${it0.name}_${it0.start + i}_${k}`, M + nameW + targetW + k * setW + 2, y - 22, setW - 6, 18);
+          for (let k = 0; k < r.sets; k++) textField(`${it0.name}_${it0.start + i}_${k}`, M + nameW + targetW + k * setW + 2, y - (Math.min(h, 26) + 18) / 2, setW - 6, 18);
           y -= h;
         });
-        y -= 10;
+        y -= G.block;
         continue;
       }
       if (it0.kind === 'consent') {
@@ -224,24 +258,24 @@ export async function buildFormPdf(opts: {
         continue;
       }
       if (it0.kind === 'radio') {
-        need(42);
+        need(G.radio);
         text(it0.label, M, y - 9, 8.5);
         const rg = form.createRadioGroup(it0.name);
         let cx = M;
         for (const o of it0.options) {
           const lw = font.widthOfTextAtSize(pdfSafe(o.label), 9);
           if (cx + BOX + 6 + lw > A4.w - M) break;
-          rg.addOptionToPage(o.value, page, { x: cx, y: y - 32, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-          text(o.label, cx + BOX + 6, y - 27, 9, font, INK);
+          rg.addOptionToPage(o.value, page, { x: cx, y: y - G.radio + 10, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+          text(o.label, cx + BOX + 6, y - G.radio + 15, 9, font, INK);
           cx += BOX + 6 + lw + 16;
         }
-        y -= 42;
+        y -= G.radio;
         continue;
       }
       // Textfelder nebeneinander (Raster aus 4 Spalten)
       const items = row as Extract<Item, { kind: 'text' }>[];
-      const rowH = Math.max(...items.map(it => 32 + ((it.lines ?? 1) - 1) * 12));
-      need(rowH + 6);
+      const rowH = Math.max(...items.map(it => 32 + (lines(it) - 1) * 12));
+      need(rowH + G.textGap);
       const gap = 10;
       const colW = (contentW - 3 * gap) / 4;
       let x = M;
@@ -249,22 +283,40 @@ export async function buildFormPdf(opts: {
         const span = Math.min(4, it.w ?? 1);
         const fieldW = span * colW + (span - 1) * gap;
         text(it.label, x, y - 9, 8.5);
-        const h = 18 + ((it.lines ?? 1) - 1) * 12;
+        const h = 18 + (lines(it) - 1) * 12;
         const unitW = it.unit ? font.widthOfTextAtSize(it.unit, 9) + 6 : 0;
-        textField(it.name, x, y - 14 - h, fieldW - unitW, h, (it.lines ?? 1) > 1, it.value);
+        textField(it.name, x, y - 14 - h, fieldW - unitW, h, lines(it) > 1, it.value);
         if (it.unit) text(it.unit, x + fieldW - unitW + 4, y - 14 - h + 5, 9);
         x += fieldW + gap;
       }
-      y -= rowH + 6;
+      y -= rowH + G.textGap;
     }
   }
-  if (opts.outro) { need(20); text(opts.outro, M, y - 8, 9, bold, BRAND); }
+  if (opts.outro) { need(20); text(opts.outro, M, y - 8, 9, bold, BRAND); y -= 14; }
 
   const pages = pdf.getPages();
   pages.forEach((pg, i) => pg.drawText(`Seite ${i + 1} von ${pages.length}`, { x: A4.w - M - 60, y: 22, size: 8, font, color: GREY }));
   for (const pg of pdf.getPages()) pg.drawRectangle({ x: 0, y: A4.h - 8, width: A4.w, height: 8, color: BRAND });
   await completeFormResources(pdf, font);
-  return pdf.save();
+  return { pdf, pages: pages.length, lastUsed: (A4.h - M - y) / (A4.h - 2 * M), breaks };
+
+  /** ungefähre Höhe einer Zeile (für das Zusammenhalten von Überschrift und Inhalt) */
+  function estimate(row?: Row): number {
+    const it = row?.[0];
+    if (!it) return 0;
+    switch (it.kind) {
+      case 'note': return 16;
+      case 'para': return wrap(pdfSafe(it.text), font, 9, contentW).length * 12 + G.para;
+      case 'tiles': return Math.ceil(it.tiles.length / 3) * 66;
+      case 'info': return Math.ceil(it.pairs.length / (it.cols ?? 2)) * 18 + 14;
+      case 'table': return 40 + it.rowLabels.length * G.tableRow;
+      case 'workout': return 14 + it.rows.length * G.workRow;
+      case 'consent': return 120;
+      case 'checks': return 32 + Math.ceil(it.options.length / (it.cols ?? 3)) * 22;
+      case 'radio': return G.radio;
+      default: return Math.max(...(row as Extract<Item, { kind: 'text' }>[]).map(t => 32 + (lines(t) - 1) * 12)) + G.textGap;
+    }
+  }
 }
 
 /**

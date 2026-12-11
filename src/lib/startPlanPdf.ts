@@ -16,7 +16,19 @@ const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag'
 const WD2 = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const int = (x: number) => Math.round(x).toLocaleString('de-DE');
 
-export async function generateStartPlanPdf(x: StartPlanContent, meta: { coachName?: string; today: string; logo?: string }): Promise<Uint8Array> {
+type Meta = { coachName?: string; today: string; logo?: string };
+
+export async function generateStartPlanPdf(x: StartPlanContent, meta: Meta): Promise<Uint8Array> {
+  const normal = await render(x, meta, false);
+  // Letzte Seite fast leer: kompakter setzen; nur übernehmen, wenn dadurch eine Seite wegfällt
+  if (normal.pages > 2 && normal.lastUsed < 0.3) {
+    const compact = await render(x, meta, true);
+    if (compact.pages < normal.pages) return compact.pdf.save();
+  }
+  return normal.pdf.save();
+}
+
+async function render(x: StartPlanContent, meta: Meta, compact: boolean): Promise<{ pdf: PDFDocument; pages: number; lastUsed: number }> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Start-Fahrplan ${x.clientName}`);
   pdf.setKeywords(['coaching-fahrplan-v1']);
@@ -81,8 +93,11 @@ export async function generateStartPlanPdf(x: StartPlanContent, meta: { coachNam
     const end = de(x.phases[x.phases.length - 1].to);
     text(end, A4.w - M - font.widthOfTextAtSize(end, 8), y - 9, 8);
     y -= 20;
+    const explained = new Set<string>();
     for (const p of x.phases) {
-      const body = lines(p.text, 9, W - 18);
+      // Erklärung nur beim ersten Auftreten einer Phase, damit Seite 1 auch bei vielen Phasen reicht
+      const body = compact || explained.has(p.name) ? [] : lines(p.text, 9, W - 18);
+      explained.add(p.name);
       need(16 + body.length * 12.5);
       page.drawCircle({ x: M + 5, y: y - 6.5, size: 4.5, color: ROLE[p.role] ?? C.grey });
       text(`${p.name}${p.now ? '  (jetzt)' : ''}`, M + 16, y - 10, 10.5, bold, C.ink);
@@ -128,7 +143,8 @@ export async function generateStartPlanPdf(x: StartPlanContent, meta: { coachNam
 
   // Teil 2
   const day = WD[ciDay];
-  page = pdf.addPage([A4.w, A4.h]); y = A4.h - M;
+  // Teil 2 auf eine neue Seite; ist Teil 1 schon auf Seite 2 übergelaufen, dort weiter (keine fast leere Seite)
+  if (pdf.getPageCount() === 1) { page = pdf.addPage([A4.w, A4.h]); y = A4.h - M; }
   heading('2', `Deine Ziele bis zum ersten Check-in`, 300);
   text(`Erster Check-in: ${day}, ${de(x.firstCheckIn)} · Phase: ${x.phaseName}`, M + 28, y + 2, 10, font, C.grey);
   y -= 18;
@@ -138,7 +154,7 @@ export async function generateStartPlanPdf(x: StartPlanContent, meta: { coachNam
     { icon: 'hantel', label: 'Krafttraining' }, { icon: 'trend', label: 'Gewicht' },
   ];
   const shown = tiles.filter(t => byLabel[t.label]);
-  const tw = (W - 12) / 2, th = 66;
+  const tw = (W - 12) / 2, th = compact ? 58 : 66;
   shown.forEach((t, i) => {
     const r = byLabel[t.label];
     const tx = M + (i % 2) * (tw + 12), ty = y - Math.floor(i / 2) * (th + 10);
@@ -181,7 +197,7 @@ export async function generateStartPlanPdf(x: StartPlanContent, meta: { coachNam
   // Schritte Woche für Woche
   if (x.stepRamp) {
     sub('Deine Schritte Woche für Woche', 130);
-    const ch = 70, n = x.stepRamp.length, max = Math.max(...x.stepRamp);
+    const ch = compact ? 46 : 70, n = x.stepRamp.length, max = Math.max(...x.stepRamp);
     const gapB = 8, bw = Math.min(46, (W - gapB * (n - 1)) / n);
     x.stepRamp.forEach((v, i) => {
       const h = (v / max) * ch, bx = M + i * (bw + gapB);
@@ -223,7 +239,7 @@ export async function generateStartPlanPdf(x: StartPlanContent, meta: { coachNam
     const s = pdfSafe(`Richtwerte zum Start, sie werden anhand deiner Check-ins angepasst.${pages.length > 1 ? `   Seite ${i + 1} von ${pages.length}` : ''}`);
     pg.drawText(s, { x: M, y: M - 14, size: 8, font, color: C.grey });
   });
-  return pdf.save();
+  return { pdf, pages: pages.length, lastUsed: (A4.h - M - y) / (A4.h - 2 * M) };
 }
 
 export const startPlanFileName = (name: string) => `Start-Fahrplan ${name.trim().replace(/[\\/:*?"<>|]/g, '')}.pdf`;
