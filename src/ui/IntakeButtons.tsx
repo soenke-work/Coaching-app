@@ -4,6 +4,7 @@ import { Button } from './kit';
 import { useSettings } from './hooks';
 import { db } from '../data/db';
 import { PdfShareButton } from './PdfShare';
+import { errorText } from './staleChunk';
 
 export const NOT_FILLED = 'In dieser PDF sind (fast) keine Felder ausgefüllt. Wurde sie digital ausgefüllt und gespeichert? Handschriftlich ausgefüllte oder eingescannte Bögen kann die App nicht lesen.';
 
@@ -32,8 +33,8 @@ export function IntakeButtons() {
       const r = intakeFromFields(fields);
       if (r.filled < 3) setError(kind === 'unbekannt' ? 'Diese PDF ist kein Fragebogen oder Wochen-Check-in aus dieser App.' : NOT_FILLED);
       else nav('/klient/neu', { state: { intake: r } });
-    } catch {
-      setError('Die Datei konnte nicht gelesen werden. Ist es ein Fragebogen oder Wochen-Check-in aus dieser App (PDF)?');
+    } catch (e) {
+      setError(errorText(e, 'Die Datei konnte nicht gelesen werden. Ist es ein Fragebogen oder Wochen-Check-in aus dieser App (PDF)?'));
     } finally {
       setBusy(false);
       if (input.current) input.current.value = '';

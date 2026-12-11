@@ -1,4 +1,5 @@
 import { HashRouter, NavLink, Route, Routes } from 'react-router-dom';
+import { UpdateBanner } from './ui/UpdateBanner';
 import ClientList from './pages/ClientList';
 import ClientForm from './pages/ClientForm';
 import ClientDetail from './pages/ClientDetail';
@@ -66,6 +67,7 @@ export default function App() {
           </nav>
         </div>
       </div>
+      <UpdateBanner />
     </HashRouter>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from './kit';
+import { errorText } from './staleChunk';
 
 /**
  * PDF teilen in zwei Schritten: erst erstellen, dann teilen.
@@ -51,8 +52,8 @@ export function PdfShareButton({ label, make, onShared, disabled, auto, small, v
     try {
       const r = await make();
       setPdf(preparePdf(r.bytes, r.fileName, r.title));
-    } catch {
-      setError('Die PDF konnte nicht erstellt werden.');
+    } catch (e) {
+      setError(errorText(e, 'Die PDF konnte nicht erstellt werden.'));
     } finally { setBusy(false); }
   };
   useEffect(() => {

@@ -14,6 +14,7 @@ import { evaluateWeeks } from '../../lib/weeks';
 import { ReportCard } from './Reports';
 import { NOT_FILLED } from '../../ui/IntakeButtons';
 import { PdfShareButton } from '../../ui/PdfShare';
+import { errorText } from '../../ui/staleChunk';
 import { useSettings } from '../../ui/hooks';
 import type { CheckInImport } from '../../lib/checkinPdf';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
@@ -265,8 +266,8 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
         if (r.filled < 2) setImportError(NOT_FILLED);
         else await openImport(r);
       }
-    } catch {
-      setImportError('Die Datei konnte nicht gelesen werden.');
+    } catch (e) {
+      setImportError(errorText(e, 'Die Datei konnte nicht gelesen werden.'));
     } finally {
       if (fileInput.current) fileInput.current.value = '';
     }

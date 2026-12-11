@@ -7,6 +7,7 @@ import { DEFAULT_REPS, fmtSet, fmtTarget, repRange, trainingOverview, type Exerc
 import { Button, Card, Empty, Field, NumInput, TextInput, Why, cx, n1 } from '../../ui/kit';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 import type { TabProps } from './shared';
+import { errorText, isStaleChunk } from '../../ui/staleChunk';
 
 const STATUS: Record<ProgressStatus, { label: string; cls: string }> = {
   neu: { label: 'neu', cls: 'bg-slate-100 text-slate-600' },
@@ -162,7 +163,7 @@ export default function TrainingTab({ client, workouts }: TabProps) {
       const last = r.workouts[r.workouts.length - 1];
       setMsg({ ok: true, text: `${added} neue Training${added === 1 ? '' : 's'} übernommen, ${r.workouts.length - added} waren schon da${last ? ` (neuestes: ${dateOf(last.start)})` : ''}.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''}` });
     } catch (e) {
-      setMsg({ ok: false, text: (e as Error).message || 'Die Datei konnte nicht gelesen werden.' });
+      setMsg({ ok: false, text: isStaleChunk(e) ? errorText(e, '') : (e as Error).message || 'Die Datei konnte nicht gelesen werden.' });
     } finally {
       if (file.current) file.current.value = '';
     }
