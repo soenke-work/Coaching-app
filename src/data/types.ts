@@ -106,6 +106,8 @@ export interface ClientRecord extends SyncBase {
   checkInAnchor?: string;
   /** Check-in-Datum des zuletzt gesendeten Wochen-Bogens */
   sheetSentFor?: string;
+  /** Ende des Quartals, für das zuletzt ein Quartalsbericht gesendet wurde */
+  reportSentFor?: string;
   /** Coaching beendet am (für Löschfrist) */
   endedAt?: string;
 }
