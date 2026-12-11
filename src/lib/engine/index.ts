@@ -77,7 +77,7 @@ export function calculateClient(
       mealsPerDay: input.mealsPerDay,
     }, cfg);
     const warnings = [
-      ...phaseWarnings({ phase: id, sex: input.sex, kcal: target.kcal.value, bmr: bmr.main.value, bodyFatPct: input.bodyFatPct, weightKg: input.weightKg, fatG: macros.fat.value, fatMinG, safety: input.safety }, cfg),
+      ...phaseWarnings({ phase: id, sex: input.sex, kcal: target.kcal.value, exerciseKcalPerDay: tdeeDetail.exerciseKcalPerDay, bodyFatPct: input.bodyFatPct, weightKg: input.weightKg, fatG: macros.fat.value, fatMinG, safety: input.safety }, cfg),
       ...macros.warnings.map(t => ({ level: 'warnung' as const, text: t })),
     ];
     const split = recommendSplit({

@@ -110,8 +110,11 @@ export const defaultConfig = {
   hardCutHighRate: { ratePctPerWeek: -1.25, minBf: { m: 25, f: 33 } },
 
   protein: {
-    /** Cut, g/kg FFM (Helms et al. 2014: 2,3–3,1) */
-    cutPerKgFfm: { harter_cut: 2.8, normaler_cut: 2.6, leichter_cut: 2.4 } as Partial<Record<PhaseId, number>>,
+    /**
+     * Cut, g/kg FFM (Helms et al. 2014: 2,3–3,1). Untere Hälfte des Bereichs: Die Meta-Analyse von Morton 2018 findet ab ca. 1,6 g/kg (obere Grenze 2,2)
+     * Körpergewicht kaum Zusatznutzen; mehr Protein bringt vor allem bei sehr Schlanken etwas (Zuschlag unten).
+     */
+    cutPerKgFfm: { harter_cut: 2.6, normaler_cut: 2.4, leichter_cut: 2.3 } as Partial<Record<PhaseId, number>>,
     cutMin: 2.3,
     cutMax: 3.1,
     /** Zuschlag bei niedrigem KFA (g/kg FFM) */
@@ -120,10 +123,10 @@ export const defaultConfig = {
       { maxBf: { m: 15, f: 23 }, bonus: 0.15 },
     ],
     /** Cut ohne KFA: g/kg Referenzgewicht (Phillips & van Loon 2011: 1,8–2,7) */
-    cutPerKgBwNoBf: { harter_cut: 2.4, normaler_cut: 2.2, leichter_cut: 2.0 } as Partial<Record<PhaseId, number>>,
+    cutPerKgBwNoBf: { harter_cut: 2.2, normaler_cut: 2.0, leichter_cut: 1.8 } as Partial<Record<PhaseId, number>>,
     /** Erhalt/Aufbau g/kg Referenzgewicht (Morton et al. 2018: 1,6–2,2) */
     perKgBw: { erhalt: 1.8, rekomp: 2.2, lean_bulk: 2.0, bulk: 1.8 } as Partial<Record<PhaseId, number>>,
-    /** Pro Mahlzeit g/kg (Schoenfeld & Aragon 2018: 0,4–0,55) */
+    /** Pro Mahlzeit g/kg (Schoenfeld & Aragon 2018: 0,4–0,55). Kein Maximum: auch 100 g auf einmal werden verwertet (Trommelen 2023). */
     perMealPerKg: { min: 0.4, max: 0.55 },
   },
 
@@ -141,7 +144,19 @@ export const defaultConfig = {
 
   fiber: { perThousandKcal: 14, minPerDay: 30 },
 
-  water: { mlPerKg: 35, mlPerTrainingHour: 500 },
+  /**
+   * Trinkmenge (ohne Wasser aus dem Essen, das sind ca. 20 %). EFSA 2010: gesamt ca. 2,5 l (Männer) bzw. 2,0 l (Frauen) pro Tag,
+   * davon ca. 80 % getrunken → ca. 30 ml/kg. Plus Schweißverlust beim Training [Praxis].
+   */
+  water: { mlPerKg: 30, mlPerTrainingHour: 500 },
+
+  /**
+   * Energieverfügbarkeit = (Kalorien − Trainingsverbrauch) ÷ fettfreie Masse. Unter ca. 30 kcal/kg FFM steigt das Risiko für
+   * RED-S: Hormone, Periode, Knochen, Leistung (Loucks 2011; IOC-Konsens 2023, dort als Richtwert, nicht als harte Grenze).
+   */
+  energyAvailability: { low: 30 },
+  /** Kalorien-Untergrenze ohne ärztliche Begleitung [Praxis]: darunter sind Nährstoffe schwer abzudecken */
+  minKcal: { m: 1500, f: 1200 },
 
   /** Ziel-Planer: Muskelzunahme pro Monat in % KG (Aragon-Modell, Praxis-Heuristik) */
   muscleGainPctPerMonth: {

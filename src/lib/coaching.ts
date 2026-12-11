@@ -3,7 +3,7 @@
  * Reine Funktionen (ohne Datenbank), Datumsangaben als JJJJ-MM-TT.
  */
 import type { CheckInRecord, ClientRecord, PhaseRecord, SettingsRecord } from '../data/types';
-import { weekWeight } from './engine';
+import { defaultConfig, lowEnergyWarning, weekWeight } from './engine';
 
 const DAY = 864e5;
 export const addDays = (iso: string, d: number) => new Date(Date.parse(iso) + d * DAY).toISOString().slice(0, 10);
@@ -81,7 +81,9 @@ const fmt1 = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 1
  * Grenzen [Praxis], Hintergründe in der Methodik.
  */
 export function checkInSignals(opts: {
-  checkIns: CheckInRecord[]; phases: PhaseRecord[]; sex?: 'm' | 'f'; cycleTracking?: boolean; bmrKcal?: number; today: string;
+  checkIns: CheckInRecord[]; phases: PhaseRecord[]; sex?: 'm' | 'f'; cycleTracking?: boolean; today: string;
+  /** für die Energieverfügbarkeit: fettfreie Masse und Trainingsverbrauch pro Tag */
+  ffmKg?: number; exerciseKcalPerDay?: number;
 }): Signal[] {
   const cis = [...opts.checkIns].sort((a, b) => a.date.localeCompare(b.date));
   const out: Signal[] = [];
@@ -139,9 +141,15 @@ export function checkInSignals(opts: {
       out.push({ id: 'tempo', level: r1 < -1.5 && r2 < -1.5 ? 'achtung' : 'hinweis', title: 'Abnahme schneller als geplant', text: `${fmt1(r1)} und ${fmt1(r2)} % pro Woche, geplant ${fmt1(ph.targetRatePct)} %. Isst die Person genug? Zu schnelles Abnehmen kostet bei Schlanken eher Muskeln; Kalorien eher anheben.` });
     }
   }
-  // gemeldete Kalorien unter Grundumsatz
-  if (opts.bmrKcal && s2.length === 2 && s2.every(c => c.avgKcal != null && c.avgKcal < opts.bmrKcal! * 0.95)) {
-    out.push({ id: 'kcal', level: 'hinweis', title: 'Gegessen unter dem Grundumsatz', text: `Ø ${s2.map(c => Math.round(c.avgKcal! / 10) * 10).join(' und ')} kcal, Grundumsatz ca. ${Math.round(opts.bmrKcal / 10) * 10} kcal. Entweder wird zu wenig gegessen oder unvollständig getrackt; beides ansprechen.` });
+  // 2 Wochen sehr wenig gegessen: Energieverfügbarkeit (mit KFA) bzw. absolute Untergrenze [Praxis]
+  if (opts.sex && s2.length === 2 && s2.every(c => c.avgKcal != null)) {
+    const warn = s2.map(c => lowEnergyWarning({ kcal: c.avgKcal!, sex: opts.sex!, exerciseKcalPerDay: opts.exerciseKcalPerDay ?? 0, ffmKg: opts.ffmKg }));
+    if (warn.every(Boolean)) {
+      const kcalTxt = s2.map(c => Math.round(c.avgKcal! / 10) * 10).join(' und ');
+      out.push(opts.ffmKg
+        ? { id: 'kcal', level: 'hinweis', title: 'Energieverfügbarkeit niedrig', text: `Ø ${kcalTxt} kcal gegessen: nach Abzug des Trainings bleiben unter 30 kcal pro kg fettfreie Masse. Das erhöht auf Dauer das Risiko für RED-S (Hormone, Periode, Knochen, Leistung). Entweder wird zu wenig gegessen oder unvollständig getrackt; beides ansprechen.` }
+        : { id: 'kcal', level: 'hinweis', title: 'Sehr wenig gegessen', text: `Ø ${kcalTxt} kcal, unter ${defaultConfig.minKcal[opts.sex].toLocaleString('de-DE')} kcal. Entweder wird zu wenig gegessen oder unvollständig getrackt; beides ansprechen.` });
+    }
   }
   // Leistung fällt
   if (e3.length === 3 && e3.every(c => c.performance === 'schlechter')) {

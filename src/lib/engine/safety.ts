@@ -26,13 +26,36 @@ export function clientWarnings(
   return w;
 }
 
+/** Energieverfügbarkeit in kcal pro kg fettfreie Masse: (Kalorien − Trainingsverbrauch) ÷ FFM */
+export function energyAvailability(kcal: number, exerciseKcalPerDay: number, ffmKg: number) {
+  return (kcal - exerciseKcalPerDay) / ffmKg;
+}
+
+/**
+ * Zu wenig Energie? Mit KFA über die Energieverfügbarkeit [Studie], sonst über eine absolute Untergrenze [Praxis].
+ * Unter dem Grundumsatz zu essen ist für sich allein kein Problem: entscheidend ist der Gesamtumsatz.
+ */
+export function lowEnergyWarning(
+  p: { kcal: number; sex: Sex; exerciseKcalPerDay: number; ffmKg?: number },
+  cfg: EngineConfig = defaultConfig,
+): Warning | undefined {
+  if (p.ffmKg) {
+    const ea = energyAvailability(p.kcal, p.exerciseKcalPerDay, p.ffmKg);
+    if (ea < cfg.energyAvailability.low) return { level: 'warnung', text: `Energieverfügbarkeit ca. ${fmt(ea)} kcal pro kg fettfreie Masse (Kalorien ${fmt(p.kcal)} minus Training ${fmt(p.exerciseKcalPerDay)}, geteilt durch ${fmt(p.ffmKg, 1)} kg). Unter ${cfg.energyAvailability.low} steigt das Risiko für RED-S (Hormone, Periode, Knochen, Leistung). Nur kurz so planen oder das Defizit verkleinern.` };
+  }
+  const min = cfg.minKcal[p.sex];
+  if (p.kcal < min) return { level: 'warnung', text: `Unter ${fmt(min)} kcal: Alle Nährstoffe abzudecken wird schwer. Nur kurz und gut begleitet planen.` };
+  return undefined;
+}
+
 export function phaseWarnings(
-  p: { phase: PhaseId; sex: Sex; kcal: number; bmr: number; bodyFatPct?: number; weightKg?: number; fatG: number; fatMinG: number; safety?: SafetyInput },
+  p: { phase: PhaseId; sex: Sex; kcal: number; exerciseKcalPerDay: number; bodyFatPct?: number; weightKg?: number; fatG: number; fatMinG: number; safety?: SafetyInput },
   cfg: EngineConfig = defaultConfig,
 ): Warning[] {
   const w: Warning[] = [];
   const cut = p.phase.endsWith('_cut');
-  if (p.kcal < p.bmr) w.push({ level: 'warnung', text: `Kalorien (${fmt(p.kcal)}) liegen unter dem Grundumsatz (${fmt(p.bmr)}).` });
+  const low = lowEnergyWarning({ kcal: p.kcal, sex: p.sex, exerciseKcalPerDay: p.exerciseKcalPerDay, ffmKg: p.weightKg != null && p.bodyFatPct != null ? p.weightKg * (1 - p.bodyFatPct / 100) : undefined }, cfg);
+  if (low) w.push(low);
   if (p.phase === 'harter_cut') {
     if (p.weightKg != null && p.bodyFatPct != null) {
       const rate = p.bodyFatPct >= cfg.hardCutHighRate.minBf[p.sex] ? -cfg.hardCutHighRate.ratePctPerWeek : 1.0;

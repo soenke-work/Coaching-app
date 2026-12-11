@@ -96,7 +96,7 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           <Row label="Alter" value={r.age} unit="J" />
         </Card>
 
-        <Card info="Was der Körper in völliger Ruhe verbraucht. Mit bekanntem KFA über die fettfreie Masse (Katch-McArdle), sonst Mifflin-St Jeor. Beide liegen bei den meisten Menschen etwa ±10 % neben dem gemessenen Wert [Studie]." title="Grundumsatz" action={<Button small variant="ghost" onClick={() => setShowBmr(!showBmr)}>{showBmr ? 'weniger' : 'alle Formeln'}</Button>}>
+        <Card info="Was der Körper in völliger Ruhe verbraucht. Mit gemessenem KFA (DEXA, Caliper, Navy) über die fettfreie Masse (Cunningham), bei BIA-Waage der Mittelwert aus beiden, sonst Mifflin-St Jeor. Beide liegen bei den meisten Menschen etwa ±10 % neben dem gemessenen Wert [Studie]." title="Grundumsatz" action={<Button small variant="ghost" onClick={() => setShowBmr(!showBmr)}>{showBmr ? 'weniger' : 'alle Formeln'}</Button>}>
           <Row label="Hauptwert" value={n0(r.bmr.main.value)} unit="kcal" why={r.bmr.main.why} strong />
           {showBmr && r.bmr.all.map(b => <Row key={b.label} label={b.label} value={n0(b.value)} unit="kcal" why={b.why} />)}
           <Row label="Spanne der Formeln" value={`± ${n0(r.bmr.spread.value / 2)}`} unit="kcal" why={r.bmr.spread.why} />
@@ -163,7 +163,7 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
                     <Row label="Fett" value={n0(m.fat.value)} unit="g" why={m.fat.why} />
                     <Row label="Kohlenhydrate" value={n0(m.carbs.value)} unit="g" why={m.carbs.why} />
                     <Row label="Ballaststoffe" value={n0(m.fiber.value)} unit="g" why={m.fiber.why} />
-                    <Row label="Wasser Ruhe-/Trainingstag" value={`${n1(m.waterRestDay.value)} / ${n1(m.waterTrainingDay.value)}`} unit="l" why={m.waterRestDay.why + ' ' + m.waterTrainingDay.why} />
+                    <Row label="Trinken Ruhe-/Trainingstag" value={`${n1(m.waterRestDay.value)} / ${n1(m.waterTrainingDay.value)}`} unit="l" why={m.waterRestDay.why + ' ' + m.waterTrainingDay.why} />
                   </div>
                   <div className="rounded-xl bg-slate-50 p-3">
                     <div className="mb-1 text-sm font-medium">Trainingstag / Ruhetag <Why text={m.trainingSplitWhy} /></div>

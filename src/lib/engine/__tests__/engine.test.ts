@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   mifflin, katchMcArdle, cunningham, tenHaafWeight, tenHaafFfm, calcBmr, navyBodyFat, fatFreeMass, referenceWeight,
   calcTdee, netMetKcal, stepsKcal, phaseTarget, experienceLevel, calcMacros, adaptiveTdee, weekWeight, slope,
-  suggestAdjustment, planGoal, alpertRatePct, bestCutRatePct, surplusShare, segmentNutrition, weeklyTargets, adherenceNote, assessExperience, normalizedFfmi, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
+  suggestAdjustment, planGoal, alpertRatePct, bestCutRatePct, surplusShare, segmentNutrition, weeklyTargets, adherenceNote, assessExperience, normalizedFfmi, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings, phaseWarnings, energyAvailability,
   type ClientInput,
 } from '..';
 
@@ -223,6 +223,16 @@ describe('Adaptiver TDEE', () => {
     expect(r.available).toBe(false);
     expect(r.tdee.value).toBe(2800);
   });
+  it('Schritte gestiegen: Unterschied letzte Woche vs. Schnitt wird dazugerechnet', () => {
+    const cis = ci(4, 85, -0.5, 2500).map((c, i) => ({ ...c, avgSteps: [6000, 6000, 7000, 8000, 9000][i] }));
+    const r = adaptiveTdee(cis, 2800, { weightKg: 85, heightCm: 180 });
+    // Schnitt der Wochen 1–4: 7.500; letzte Woche 9.000 → +1.500 Schritte
+    const corr = stepsKcal(9000, 85, 180) - stepsKcal(7500, 85, 180);
+    expect(r.tdeeReal!.value).toBeCloseTo(3050 + corr, 3);
+    expect(r.tdeeReal!.why).toContain('Schritte mehr');
+    // ohne Gewicht/Größe keine Korrektur
+    expect(adaptiveTdee(cis, 2800).tdeeReal!.value).toBeCloseTo(3050, 3);
+  });
   it('Nach 2 Wochen: halb adaptiv, halb Formel', () => {
     const r = adaptiveTdee(ci(2, 85, -0.5, 2500), 2800);
     expect(r.blend).toBeCloseTo(0.5, 6);
@@ -244,6 +254,18 @@ describe('Anpassungsvorschläge', () => {
   });
   it('Rate im Plan → keine Änderung', () => {
     expect(suggestAdjustment({ phase: 'normaler_cut', targetRatePct: -0.7, currentFatG: 70, fatMinG: 51, checkIns: mk([-0.7, -0.65]) })).toBeNull();
+  });
+  it('Zyklus: Gewicht zu hoch in der zweiten Zyklushälfte oder Periode → eine Woche abwarten', () => {
+    const base = mk([-0.2, -0.2]);
+    const luteal = base.map((c, i) => i === base.length - 1 ? { ...c, cyclePhase: 'luteal' } : c);
+    const s = suggestAdjustment({ phase: 'normaler_cut', targetRatePct: -0.7, currentFatG: 70, fatMinG: 51, checkIns: luteal })!;
+    expect(s.kcalChange).toBe(0);
+    expect(s.deferred).toBe('zyklus');
+    const period = base.map((c, i) => i === base.length - 1 ? { ...c, period: true } : c);
+    expect(suggestAdjustment({ phase: 'normaler_cut', targetRatePct: -0.7, currentFatG: 70, fatMinG: 51, checkIns: period })!.deferred).toBe('zyklus');
+    // Abnahme zu schnell: Zyklus ändert nichts (Wasser würde das Gewicht eher erhöhen)
+    const fast = mk([-1.3, -1.3]).map((c, i, a) => i === a.length - 1 ? { ...c, cyclePhase: 'luteal' } : c);
+    expect(suggestAdjustment({ phase: 'normaler_cut', targetRatePct: -0.7, currentFatG: 70, fatMinG: 51, checkIns: fast })!.kcalChange).toBeGreaterThan(0);
   });
   it('Bulk zu schnell → Kalorien runter', () => {
     const s = suggestAdjustment({ phase: 'lean_bulk', targetRatePct: 0.25, currentFatG: 90, fatMinG: 51, checkIns: mk([0.8, 0.7]) })!;
@@ -302,6 +324,17 @@ describe('Split und Sicherheit', () => {
     expect(w.map(x => x.text).join(' ')).toMatch(/ärztliche Abklärung/);
     expect(w.map(x => x.text).join(' ')).toMatch(/niedriger KFA/);
     expect(w.map(x => x.text).join(' ')).toMatch(/Diet Break/);
+  });
+  it('Zu wenig Energie: Energieverfügbarkeit mit KFA, Untergrenze ohne KFA, nicht der Grundumsatz', () => {
+    const base = { phase: 'normaler_cut' as const, fatG: 60, fatMinG: 50 };
+    // 60 kg, 25 % KFA → 45 kg FFM; (1.500 − 200) ÷ 45 = 28,9 < 30
+    expect(energyAvailability(1500, 200, 45)).toBeCloseTo(28.9, 1);
+    expect(phaseWarnings({ ...base, sex: 'f', kcal: 1500, exerciseKcalPerDay: 200, weightKg: 60, bodyFatPct: 25 }).map(x => x.text).join(' ')).toMatch(/Energieverfügbarkeit/);
+    // (1.600 − 100) ÷ 45 = 33 → keine Warnung, obwohl 1.600 kcal unter dem Grundumsatz liegen können
+    expect(phaseWarnings({ ...base, sex: 'f', kcal: 1600, exerciseKcalPerDay: 100, weightKg: 60, bodyFatPct: 25 })).toEqual([]);
+    // ohne KFA: Untergrenze 1.200 (Frauen) / 1.500 (Männer)
+    expect(phaseWarnings({ ...base, sex: 'm', kcal: 1450, exerciseKcalPerDay: 0 }).map(x => x.text).join(' ')).toMatch(/Unter 1500 kcal|Unter 1\.500 kcal/);
+    expect(phaseWarnings({ ...base, sex: 'f', kcal: 1450, exerciseKcalPerDay: 0 })).toEqual([]);
   });
 });
 

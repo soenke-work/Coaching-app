@@ -175,7 +175,7 @@ const FIELDS: { label: string; path: Path; unit?: string; pct?: boolean; hint?: 
   { label: 'Protein normaler Cut', path: ['protein', 'cutPerKgFfm', 'normaler_cut'], unit: 'g/kg FFM' },
   { label: 'Protein leichter Cut', path: ['protein', 'cutPerKgFfm', 'leichter_cut'], unit: 'g/kg FFM' },
   { label: 'Ballaststoffe pro 1000 kcal', path: ['fiber', 'perThousandKcal'], unit: 'g' },
-  { label: 'Wasser pro kg', path: ['water', 'mlPerKg'], unit: 'ml' },
+  { label: 'Trinken pro kg', path: ['water', 'mlPerKg'], unit: 'ml' },
   { label: 'FFMI-Limit Männer', path: ['ffmi', 'limit', 'm'] },
   { label: 'FFMI-Limit Frauen', path: ['ffmi', 'limit', 'f'] },
   { label: 'Muskelaufbau-Faktor Frauen', path: ['femaleMuscleFactor'] },

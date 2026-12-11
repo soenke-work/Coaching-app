@@ -49,7 +49,7 @@ export default function Methodik() {
 
       <Card title="4. Adaptiver TDEE aus Check-ins">
         <F>TDEE_real = Ø Aufnahme − (Gewichtstrend kg/Tag × {c.kcalPerKg.toLocaleString('de-DE')})</F>
-        <p className="text-sm">Trend per linearer Regression über die Wochenschnitte (7-Tage-Mittel) der letzten {c.adaptive.windowWeeks} Wochen. Ab {c.adaptive.minDays} Tagen Daten anteilig, ab {c.adaptive.fullWeightDays} Tagen vollständig. Die ersten {c.adaptive.waterPhaseDays} Tage einer neuen Phase werden ausgeklammert (Wasser, Glykogen).</p>
+        <p className="text-sm">Trend per linearer Regression über die Wochenschnitte (7-Tage-Mittel) der letzten {c.adaptive.windowWeeks} Wochen. Ab {c.adaptive.minDays} Tagen Daten anteilig, ab {c.adaptive.fullWeightDays} Tagen vollständig. Die ersten {c.adaptive.waterPhaseDays} Tage einer neuen Phase werden ausgeklammert (Wasser, Glykogen). Hat sich die Schrittzahl geändert, wird der Unterschied der letzten Woche zum Schnitt dazugerechnet, damit der Wert nicht hinterherhinkt <b>[Modell]</b>.</p>
         <p className="mt-2 text-sm">So passt sich der TDEE automatisch an: Nimmt jemand bei den getrackten Kalorien langsamer ab als geplant, sinkt der berechnete TDEE, und alle Phasenwerte im Tab Übersicht sinken mit. Für eine laufende Phase kommt zusätzlich ein Anpassungsvorschlag (siehe 9), den du mit einem Tipp übernimmst.</p>
         <Src>{c.kcalPerKg} kcal/kg: klassischer Richtwert (Wishnofsky 1958). Langfristig überschätzt er den Verlust (Hall 2008), deshalb wird über die Check-ins nachgesteuert.</Src>
       </Card>
@@ -74,16 +74,16 @@ export default function Methodik() {
 
       <Card title="6. Makros">
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li><b>Protein im Cut:</b> 2,3–3,1 g/kg FFM, je härter der Cut und je niedriger der KFA, desto höher. Ohne KFA 2,0–2,4 g/kg (Referenz-)Gewicht.</li>
+          <li><b>Protein im Cut</b> <b>[Studie]</b>: untere Hälfte von 2,3–3,1 g/kg FFM (leicht 2,3, normal 2,4, hart 2,6; bei wenig Körperfett bis +0,3). Ohne KFA 1,8–2,2 g/kg (Referenz-)Gewicht. Mehr bringt laut Meta-Analyse kaum zusätzlich Muskeln, kostet aber Kalorien für Kohlenhydrate.</li>
           <li><b>Protein Erhalt/Aufbau:</b> 1,6–2,2 g/kg (Referenz-)Gewicht.</li>
           <li><b>Fett:</b> Anteil je Phase, nie unter {c.fat.minPerKg.m} g/kg (Männer) bzw. {c.fat.minPerKg.f} g/kg (Frauen). Das ist ein Praxis-Richtwert; Iraki 2019 nennt 0,5–1,5 g/kg.</li>
           <li><b>Kohlenhydrate:</b> Rest.</li>
           <li><b>Ballaststoffe:</b> {c.fiber.perThousandKcal} g/1000 kcal, mindestens {c.fiber.minPerDay} g (DGE).</li>
-          <li><b>Wasser:</b> {c.water.mlPerKg} ml/kg + {c.water.mlPerTrainingHour} ml pro Trainingsstunde (Richtwert).</li>
+          <li><b>Trinken</b> <b>[Praxis]</b>: {c.water.mlPerKg} ml/kg + {c.water.mlPerTrainingHour} ml pro Trainingsstunde. Wasser aus dem Essen (ca. 20 %) kommt dazu; zusammen entspricht das der EFSA-Empfehlung.</li>
           <li><b>Trainingstag/Ruhetag:</b> Protein und Fett gleich, der Trainingsverbrauch kommt an Trainingstagen als Kohlenhydrate dazu. Die Wochenkalorien bleiben gleich.</li>
-          <li><b>Pro Mahlzeit:</b> {c.protein.perMealPerKg.min}–{c.protein.perMealPerKg.max} g Protein/kg.</li>
+          <li><b>Pro Mahlzeit:</b> ca. {c.protein.perMealPerKg.min}–{c.protein.perMealPerKg.max} g Protein/kg als Orientierung. Ein Maximum gibt es nicht; die Tagesmenge zählt am meisten.</li>
         </ul>
-        <Src>Helms et al. 2014 (JISSN, Protein im Defizit); Phillips &amp; van Loon 2011; Morton et al. 2018 (BJSM, Meta-Analyse); Schoenfeld &amp; Aragon 2018 (JISSN).</Src>
+        <Src>Helms et al. 2014 (JISSN, Protein im Defizit); Phillips &amp; van Loon 2011; Morton et al. 2018 (BJSM, Meta-Analyse); Schoenfeld &amp; Aragon 2018 (JISSN); Trommelen et al. 2023 (Cell Rep Med, 100 g Protein auf einmal); EFSA 2010 (Wasser).</Src>
       </Card>
 
       <Card title="7. Erfahrungsstufe & natürliches Limit">
@@ -118,7 +118,7 @@ export default function Methodik() {
 
       <Card title="9. Anpassungen & Sicherheit">
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>Weicht die Wochenrate {c.adjust.minWeeksOffTrack} Wochen in Folge um mehr als {c.adjust.toleranceRatePct.toLocaleString('de-DE')} %-Punkte vom Soll ab, wird eine Anpassung vorgeschlagen: Differenz × {c.kcalPerKg} ÷ 7, maximal ±{c.adjust.maxStepKcal} kcal pro Schritt. Kürzungen kommen zu ⅔ aus Kohlenhydraten und zu ⅓ aus Fett (nie unter die Untergrenze), Erhöhungen nur aus Kohlenhydraten. Du bestätigst jede Anpassung selbst.</li>
+          <li>Weicht die Wochenrate {c.adjust.minWeeksOffTrack} Wochen in Folge um mehr als {c.adjust.toleranceRatePct.toLocaleString('de-DE')} %-Punkte vom Soll ab, wird eine Anpassung vorgeschlagen: Differenz × {c.kcalPerKg} ÷ 7, maximal ±{c.adjust.maxStepKcal} kcal pro Schritt. Kürzungen kommen zu ⅔ aus Kohlenhydraten und zu ⅓ aus Fett (nie unter die Untergrenze), Erhöhungen nur aus Kohlenhydraten. Du bestätigst jede Anpassung selbst. Wiegt eine Frau mehr als geplant und lag die letzte Woche in der zweiten Zyklushälfte oder in der Periode, wartet die App eine Woche ab (oft 0,5–1 kg Wasser) <b>[Studie]</b>.</li>
           <li><b>Schritt-Ziel</b> <b>[Praxis]</b>: mindestens 10.000 pro Tag; wer schon mehr macht, behält seinen Wert (auf 500 abgerundet). Wer darunter startet, steigert sich um 1.000 pro Woche, bis das Ziel erreicht ist (abschaltbar, Ziel auch von Hand). Die kcal werden mit den Schritten gerechnet, die wirklich gelaufen werden: zu Beginn aus dem Fragebogen, danach aus dem Ø der letzten 2 Check-ins. Ist die Abnahme 2 Wochen zu langsam, zeigt die App neben „kcal runter“ auch „Schritte hoch“ und „beides“: erst Schritte, wenn das Schritt-Ziel noch nicht erreicht wird; beides, wenn es allein über Schritte mehr als +3.000 oder über 15.000 wären; sonst kcal. 1.000 Schritte ≈ 30 kcal bei 80 kg und 1,80 m <b>[Modell]</b>.</li>
           <li><b>Wochenziele</b> je Check-in <b>[Praxis-Richtwerte]</b>: Gewicht innerhalb der Toleranz (doppelt = knapp), kcal ±5 % (±10 % knapp), Protein ab 90 % (80 %), Schritte ab 90 % (75 %), Training wie geplant (eine Einheit weniger = knapp). Liegen die kcal 2 Wochen in Folge mehr als 10 % neben dem Ziel, weist die App darauf hin, erst die Umsetzung zu besprechen statt weiter anzupassen – der adaptive Verbrauch rechnet ohnehin mit den echten kcal.</li>
           <li><b>Check-in-Rhythmus:</b> alle 7 Tage ab dem Anlegen (änderbar). Ein Check-in bis 3 Tage vor oder nach dem Termin zählt für diesen Termin; ein verspäteter Check-in schließt den offenen Termin.</li>
@@ -127,7 +127,7 @@ export default function Methodik() {
               <li>Keine Periode seit 6 Wochen (Hinweis) bzw. 3 Monaten (Achtung). Ausbleibende Periode bei Sportlerinnen ist ein Leitsymptom von zu wenig verfügbarer Energie (RED-S) <b>[Studie]</b>; ab 3 Monaten spricht man von sekundärer Amenorrhoe. Ausnahmen: Hormonspirale, Pille im Langzyklus, Schwangerschaft.</li>
               <li>Energie 3 Wochen bei 1–2 von 5, Schlaf 2 Wochen unter 6 Std. (wenig Schlaf im Defizit erhöht den Anteil Magermasse am Verlust, Nedeltcheva 2010) <b>[Studie]</b>, Hunger 2 Wochen bei 5 im Defizit, Leistung 3 Wochen schlechter <b>[Praxis]</b>.</li>
               <li>Abnahme 2 Wochen in Folge deutlich schneller als geplant (mehr als 0,5 %-Punkte, mindestens 1 % pro Woche; nicht in den ersten 2 Wochen einer Phase wegen Wasser) <b>[Praxis]</b>.</li>
-              <li>Gemeldete Kalorien 2 Wochen unter dem Grundumsatz: zu wenig gegessen oder unvollständig getrackt <b>[Praxis]</b>.</li>
+              <li>2 Wochen zu wenig Energie: mit KFA über die Energieverfügbarkeit (Kalorien minus Training, geteilt durch die fettfreie Masse) unter {c.energyAvailability.low} kcal/kg <b>[Studie]</b>, ohne KFA unter {c.minKcal.f.toLocaleString('de-DE')} kcal (Frauen) bzw. {c.minKcal.m.toLocaleString('de-DE')} kcal (Männer) <b>[Praxis]</b>. Unter dem Grundumsatz zu essen ist für sich allein kein Problem.</li>
             </ul>
           </li>
           <li><b>Quartalsbericht</b> alle 12 Wochen <b>[Praxis]</b>: In 4 Wochen liegen Änderungen bei Umfängen oft im Messfehler; nach 12 Wochen sind Veränderungen bei Gewicht, Umfängen und Kraft meist klar sichtbar. Quartale zählen fest ab dem ersten Check-in (Wochen 1–12, 13–24, …). Der Bericht zeigt nur das Quartal: Körper jetzt und Veränderung, Wochenziele als „X von 12 Wochen" (nicht eingetragene Wochen zählen als nicht geschafft und werden extra genannt, Haken ab 80 %), jede Phase mit geplanter und erreichter Gewichtsänderung, Kurven und auf Wunsch Training (Übungen, die neu dazukommen, zählen ab ihrer ersten Einheit; Übungen, die an ihrem Trainingstag seit über 2 Wochen nicht mehr gemacht wurden, gelten als ausgetauscht und zählen im Bericht nicht mit; Pausen wie Krankheit betreffen den ganzen Tag und zählen deshalb nicht; im Plan bleibt alles erhalten).</li>
@@ -135,7 +135,7 @@ export default function Methodik() {
           <li><b>Fett- und Magermasse</b> <b>[Modell]</b>: Gewicht × KFA, nur wenn Anfang und Ende mit derselben Methode gemessen wurden, und immer als „ca.". Navy, Caliper und BIA liegen im Einzelfall oft 3 bis 5 Prozentpunkte daneben <b>[Studie]</b>; der gleichbleibende Fehler einer Methode hebt sich in der Veränderung teilweise auf, ein Methodenwechsel nicht.</li>
           <li><b>Messwoche</b> <b>[Praxis]</b>: Umfänge und KFA nur etwa alle 4 Wochen abfragen. Wöchentliche Änderungen (oft unter 0,5 cm) liegen im Bereich des Messfehlers beim Maßband (ca. 0,5–1 cm) bzw. bei Caliper und BIA (2–5 %-Punkte); über 4 Wochen ist ein echter Trend eher sichtbar. Gewicht dagegen täglich, als Wochenschnitt. Die App schaltet die Messwoche beim Senden automatisch ein, wenn seit 25 Tagen nichts gemessen wurde.</li>
           <li><b>Wochen-Bogen (PDF)</b> <b>[Modell]</b>: Ø Kalorien und Ø Protein kommen aus den Tageswerten. Ist an einem Tag nur „Ziel eingehalten“ angehakt, rechnet die App dort mit dem Zielwert; Tage ohne Angabe fallen raus. Selbstangaben zur Ernährung liegen erfahrungsgemäß eher zu niedrig <b>[Studie]</b>, deshalb zeigt die App beim Einlesen, wie viele Tage geschätzt oder leer waren. Gewicht: Mittel der eingetragenen Morgenwerte.</li>
-          <li>Warnungen bei: Kalorien unter BMR, KFA unter {c.lowBf.m}/{c.lowBf.f} %, Fett unter der Untergrenze, Vorerkrankungen, Medikamenten, Schwangerschaft, Essstörung, Alter unter 18. Hinweis (keine Warnung), wenn ein manueller harter Cut deutlich über der Alpert-Grenze liegt.</li>
+          <li>Warnungen bei: niedriger Energieverfügbarkeit (mit KFA) bzw. Kalorien unter der Untergrenze (ohne KFA), KFA unter {c.lowBf.m}/{c.lowBf.f} %, Fett unter der Untergrenze, Vorerkrankungen, Medikamenten, Schwangerschaft, Essstörung, Alter unter 18. Hinweis (keine Warnung), wenn ein manueller harter Cut deutlich über der Alpert-Grenze liegt.</li>
         </ul>
       </Card>
       <Card title="10. Training & Progression">
@@ -146,7 +146,7 @@ export default function Methodik() {
           <li><b>Wiederholungsbereich:</b> Für den Muskelaufbau sind etwa 6–30 Wiederholungen ähnlich wirksam, wenn die Sätze nah am Muskelversagen sind <b>[Studie]</b> (Schoenfeld 2017, 2021). Niedrigere Bereiche sind etwas kraftbetonter, höhere schonen Gelenke bei schweren Übungen <b>[Praxis]</b>.</li>
           <li><b>Steigt / stagniert:</b> Vergleich über das geschätzte 1RM des besten Arbeitssatzes (Epley: kg × (1 + Wdh./30)) <b>[Modell]</b>, nur als Vergleichswert zwischen Einheiten. Stagniert = die letzten 3 Einheiten nicht besser als die 3 davor; fällt = letzte Einheit über 5 % darunter. Ein Hinweis fürs Gespräch, keine automatische Änderung: Schlaf, Kaloriendefizit, Technik oder Erholung können dahinterstecken.</li>
         </ul>
-        <Src>Schoenfeld et al. 2017, J Strength Cond Res (Lasten-Metaanalyse) · Schoenfeld et al. 2021, Sports (Wiederholungsbereiche) · Simão et al. 2012, Sports Med (Übungsreihenfolge) · Epley 1985 (1RM-Schätzung). Warnsignale: Mountjoy et al. 2023, Br J Sports Med (IOC-Konsens RED-S) · Nedeltcheva et al. 2010, Ann Intern Med (Schlaf im Defizit).</Src>
+        <Src>Schoenfeld et al. 2017, J Strength Cond Res (Lasten-Metaanalyse) · Schoenfeld et al. 2021, Sports (Wiederholungsbereiche) · Simão et al. 2012, Sports Med (Übungsreihenfolge) · Epley 1985 (1RM-Schätzung). Warnsignale: Mountjoy et al. 2023, Br J Sports Med (IOC-Konsens RED-S) · Loucks et al. 2011, J Sports Sci (Energieverfügbarkeit) · Nedeltcheva et al. 2010, Ann Intern Med (Schlaf im Defizit).</Src>
       </Card>
 
     </div>

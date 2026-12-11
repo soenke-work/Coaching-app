@@ -34,10 +34,19 @@ describe('Warnsignale', () => {
     expect(checkInSignals({ ...base, checkIns: cis, sex: 'm' }).find(x => x.id === 'periode')).toBeUndefined();
     expect(checkInSignals({ ...base, checkIns: cis.map(c => ({ ...c, period: c.date === '2026-11-26' })), sex: 'f', cycleTracking: true }).find(x => x.id === 'periode')).toBeUndefined();
   });
-  it('Energie, Schlaf, Hunger, kcal unter Grundumsatz', () => {
-    const cis = [ci('2026-11-26', { energy: 2 }), ci('2026-12-03', { energy: 1, sleepHours: 5.5, hunger: 5, avgKcal: 1200 }), ci('2026-12-10', { energy: 2, sleepHours: 5, hunger: 5, avgKcal: 1150 })];
-    const ids = checkInSignals({ ...base, checkIns: cis, bmrKcal: 1500 }).map(x => x.id);
+  it('Energie, Schlaf, Hunger, sehr wenig gegessen', () => {
+    const cis = [ci('2026-11-26', { energy: 2 }), ci('2026-12-03', { energy: 1, sleepHours: 5.5, hunger: 5, avgKcal: 1400 }), ci('2026-12-10', { energy: 2, sleepHours: 5, hunger: 5, avgKcal: 1350 })];
+    const ids = checkInSignals({ ...base, checkIns: cis, sex: 'm' }).map(x => x.id);
     expect(ids).toEqual(expect.arrayContaining(['energie', 'schlaf', 'hunger', 'kcal']));
+    // Frau ohne KFA: 1.350 kcal liegt über der Untergrenze 1.200
+    expect(checkInSignals({ ...base, checkIns: cis, sex: 'f' }).find(x => x.id === 'kcal')).toBeUndefined();
+  });
+  it('Energieverfügbarkeit mit KFA statt Grundumsatz', () => {
+    const cis = [ci('2026-12-03', { avgKcal: 1700 }), ci('2026-12-10', { avgKcal: 1650 })];
+    // (1.650 − 300) ÷ 50 kg = 27 < 30
+    expect(checkInSignals({ ...base, checkIns: cis, sex: 'f', ffmKg: 50, exerciseKcalPerDay: 300 }).find(x => x.id === 'kcal')).toMatchObject({ title: 'Energieverfügbarkeit niedrig' });
+    // (1.650 − 100) ÷ 50 = 31: ok, obwohl unter einem typischen Grundumsatz
+    expect(checkInSignals({ ...base, checkIns: cis, sex: 'f', ffmKg: 50, exerciseKcalPerDay: 100 }).find(x => x.id === 'kcal')).toBeUndefined();
   });
   it('Abnahme zu schnell, aber nicht in den ersten 2 Wochen', () => {
     const cis = [ci('2026-11-26', { weightKg: 80 }), ci('2026-12-03', { weightKg: 78.9 }), ci('2026-12-10', { weightKg: 77.8 })];

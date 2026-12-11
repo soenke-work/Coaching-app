@@ -121,7 +121,7 @@ export function computeAll(
   const prior = manual
     ? ex('Gesamtumsatz (TDEE)', manual, 'kcal', `Manuell festgelegt${client.profile.tdeeManualNote ? ` (${client.profile.tdeeManualNote})` : ''}. Ersetzt den Formelwert von ${fmt(base.tdeeDetail.main.value)} kcal als Startwert; die Check-ins passen ihn weiter an.`)
     : undefined;
-  const adaptive = adaptiveTdee(checkIns, prior?.value ?? base.tdeeDetail.main.value, { phaseStart: activePhase?.startDate, priorLabel: prior ? 'manueller Wert' : undefined }, cfg);
+  const adaptive = adaptiveTdee(checkIns, prior?.value ?? base.tdeeDetail.main.value, { phaseStart: activePhase?.startDate, priorLabel: prior ? 'manueller Wert' : undefined, weightKg: input.weightKg, heightCm: input.heightCm }, cfg);
   const result = adaptive.available ? calculateClient(input, today, cfg, adaptive.tdee) : prior ? calculateClient(input, today, cfg, prior) : base;
   let suggestion: AdjustmentSuggestion | null = null;
   if (activePhase) {

@@ -329,7 +329,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
   const startNew = () => setEditing({ id: newId(), clientId: client.id, date: todayIso(), updatedAt: 0 });
   const schedule = checkInSchedule(client, checkIns, todayIso());
   const signals = useMemo(() => checkInSignals({
-    checkIns, phases, sex: client.profile.sex, cycleTracking: client.profile.cycleTracking, bmrKcal: full.result.bmr.main.value, today: todayIso(),
+    checkIns, phases, sex: client.profile.sex, cycleTracking: client.profile.cycleTracking, ffmKg: full.result.ffm?.value, exerciseKcalPerDay: full.result.tdeeDetail.exerciseKcalPerDay, today: todayIso(),
   }), [checkIns, phases, client.profile.sex, client.profile.cycleTracking, full.result.bmr.main.value]);
   const [editRhythm, setEditRhythm] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -401,7 +401,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
 
       {suggestion && !dismissed && activePhase && (
         <Card className={cx(suggestion.kcalChange !== 0 ? 'ring-2 ring-amber-400' : '')}>
-          <div className="text-base font-semibold">{suggestion.kcalChange !== 0 ? '💡 Anpassung empfohlen' : '✅ Im Plan'}</div>
+          <div className="text-base font-semibold">{suggestion.kcalChange !== 0 ? '💡 Anpassung empfohlen' : suggestion.deferred ? '⏸ Noch abwarten (Zyklus)' : '✅ Im Plan'}</div>
           {suggestion.kcalChange !== 0 && (
             <div className="mt-3 grid gap-2.5 sm:grid-cols-[auto_1fr] sm:items-center">
               <div className="tabular rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200">

@@ -1,6 +1,7 @@
 import { defaultConfig, type EngineConfig } from './config';
 import type { Explained } from './types';
 import { clamp, daysBetween, ex, fmt } from './util';
+import { stepsKcal } from './tdee';
 
 export interface CheckInData {
   date: string;
@@ -46,14 +47,14 @@ export interface AdaptiveResult {
 export function adaptiveTdee(
   checkIns: CheckInData[],
   formulaTdee: number,
-  opts: { phaseStart?: string; priorLabel?: string } = {},
+  opts: { phaseStart?: string; priorLabel?: string; weightKg?: number; heightCm?: number } = {},
   cfg: EngineConfig = defaultConfig,
 ): AdaptiveResult {
   const notes: string[] = [];
   const ac = cfg.adaptive;
   let pts = checkIns
-    .map(c => ({ date: c.date, w: weekWeight(c), kcal: c.avgKcal }))
-    .filter((p): p is { date: string; w: number; kcal: number | undefined } => p.w != null)
+    .map(c => ({ date: c.date, w: weekWeight(c), kcal: c.avgKcal, steps: c.avgSteps }))
+    .filter((p): p is { date: string; w: number; kcal: number | undefined; steps: number | undefined } => p.w != null)
     .sort((a, b) => a.date.localeCompare(b.date));
 
   if (opts.phaseStart) {
@@ -85,12 +86,25 @@ export function adaptiveTdee(
   const xs = pts.map(p => daysBetween(pts[0].date, p.date));
   const kgPerDay = slope(xs, pts.map(p => p.w));
   const meanIntake = intakes.reduce((a, b) => a + b, 0) / intakes.length;
-  const real = meanIntake - kgPerDay * cfg.kcalPerKg;
+  let real = meanIntake - kgPerDay * cfg.kcalPerKg;
+  // Schritte geändert (z. B. Schritt-Ziel steigt): der Durchschnitt über das Fenster hinkt hinterher.
+  // Unterschied letzte Woche vs. Fenster-Schnitt dazurechnen [Modell: Schrittlänge × Gewicht].
+  const stepVals = pts.slice(1).map(p => p.steps).filter((s): s is number => s != null && s > 0);
+  const lastSteps = pts[pts.length - 1].steps;
+  let stepNote = '';
+  if (opts.weightKg && opts.heightCm && lastSteps && stepVals.length >= 2) {
+    const meanSteps = stepVals.reduce((a, b) => a + b, 0) / stepVals.length;
+    const corr = stepsKcal(lastSteps, opts.weightKg, opts.heightCm, cfg) - stepsKcal(meanSteps, opts.weightKg, opts.heightCm, cfg);
+    if (Math.abs(corr) >= 20) {
+      real += corr;
+      stepNote = ` ${corr > 0 ? '+' : '−'} ${fmt(Math.abs(corr))} kcal, weil die letzte Woche ${fmt(Math.abs(lastSteps - meanSteps))} Schritte ${corr > 0 ? 'mehr' : 'weniger'} pro Tag hatte als der Schnitt (${fmt(meanSteps)}) → ${fmt(real)} kcal.`;
+    }
+  }
   const blend = clamp(span / ac.fullWeightDays, 0, 1);
   const mixed = blend * real + (1 - blend) * formulaTdee;
   const trend = kgPerDay * 7;
   const tdeeReal = ex('Adaptiver TDEE', real, 'kcal',
-    `Ø Aufnahme ${fmt(meanIntake)} kcal − Gewichtstrend ${fmt(trend, 2)} kg/Woche × ${fmt(cfg.kcalPerKg)} kcal ÷ 7 = ${fmt(real)} kcal (Trend per Regression über ${fmt(span)} Tage, ${pts.length} Check-ins).`);
+    `Ø Aufnahme ${fmt(meanIntake)} kcal − Gewichtstrend ${fmt(trend, 2)} kg/Woche × ${fmt(cfg.kcalPerKg)} kcal ÷ 7 = ${fmt(meanIntake - kgPerDay * cfg.kcalPerKg)} kcal (Trend per Regression über ${fmt(span)} Tage, ${pts.length} Check-ins).${stepNote}`);
   if (Math.abs(real - formulaTdee) / formulaTdee > 0.15)
     notes.push(`Echter Verbrauch weicht ${fmt(((real - formulaTdee) / formulaTdee) * 100)} % vom Startwert (${prior}) ab. Tracking prüfen, sonst ist der Startwert hier ungenau.`);
   return {

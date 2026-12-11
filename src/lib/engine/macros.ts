@@ -49,12 +49,12 @@ export function calcProtein(i: MacroInput, cfg: EngineConfig = defaultConfig): E
       const perKg = clamp(base + bonus, pc.cutMin, pc.cutMax);
       const g = perKg * ffm;
       return ex('Protein', g, 'g',
-        `${fmt(perKg, 2)} g/kg FFM × ${fmt(ffm, 1)} kg FFM = ${fmt(g)} g (${fmt(g / i.weightKg, 2)} g/kg KG). Helms et al. 2014: 2,3–3,1 g/kg FFM im Cut; je härter der Cut${bonus ? ' und je niedriger der KFA (+' + fmt(bonus, 2) + ')' : ''}, desto höher.`);
+        `${fmt(perKg, 2)} g/kg FFM × ${fmt(ffm, 1)} kg FFM = ${fmt(g)} g (${fmt(g / i.weightKg, 2)} g/kg KG). Helms et al. 2014: 2,3–3,1 g/kg FFM im Cut; hier eher die untere Hälfte, je härter der Cut${bonus ? ' und je niedriger der KFA (+' + fmt(bonus, 2) + ')' : ''}, desto höher.`);
     }
     const perKg = pc.cutPerKgBwNoBf[i.phase]!;
     const g = perKg * i.referenceWeightKg;
     return ex('Protein', g, 'g',
-      `Kein KFA bekannt: ${fmt(perKg, 1)} g/kg × ${fmt(i.referenceWeightKg, 1)} kg = ${fmt(g)} g (Phillips & van Loon 2011: 1,8–2,7 g/kg im Defizit).`);
+      `Kein KFA bekannt: ${fmt(perKg, 1)} g/kg × ${fmt(i.referenceWeightKg, 1)} kg = ${fmt(g)} g (Phillips & van Loon 2011: 1,8–2,7 g/kg im Defizit; Morton 2018: Nutzen bis ca. 1,6, obere Grenze 2,2 g/kg).`);
   }
   const perKg = pc.perKgBw[i.phase]!;
   const g = perKg * i.referenceWeightKg;
@@ -92,8 +92,8 @@ export function calcMacros(i: MacroInput, cfg: EngineConfig = defaultConfig): Ma
 
   const waterBase = (cfg.water.mlPerKg * i.weightKg) / 1000;
   const waterTrain = waterBase + (cfg.water.mlPerTrainingHour * i.strengthMinutes) / 60 / 1000;
-  const waterRestDay = ex('Wasser (Ruhetag)', waterBase, 'l', `${cfg.water.mlPerKg} ml × ${fmt(i.weightKg, 1)} kg (Richtwert, inkl. Getränke, mehr bei Hitze).`);
-  const waterTrainingDay = ex('Wasser (Trainingstag)', waterTrain, 'l', `Ruhetag + ${cfg.water.mlPerTrainingHour} ml pro Trainingsstunde.`);
+  const waterRestDay = ex('Trinken (Ruhetag)', waterBase, 'l', `${cfg.water.mlPerKg} ml × ${fmt(i.weightKg, 1)} kg zum Trinken; Wasser aus dem Essen (ca. 20 %) kommt dazu (EFSA 2010). Richtwert, mehr bei Hitze.`);
+  const waterTrainingDay = ex('Trinken (Trainingstag)', waterTrain, 'l', `Ruhetag + ${cfg.water.mlPerTrainingHour} ml pro Trainingsstunde (Schweiß).`);
 
   // Trainingstag vs. Ruhetag: Protein + Fett konstant, Trainingsverbrauch als Kohlenhydrate verschoben
   const t = clamp(i.strengthSessionsPerWeek, 0, 7);
@@ -115,8 +115,8 @@ export function calcMacros(i: MacroInput, cfg: EngineConfig = defaultConfig): Ma
     const pm = protein.value / n;
     const perKg = pm / i.referenceWeightKg;
     let why = `${fmt(protein.value)} g ÷ ${n} Mahlzeiten = ${fmt(pm)} g Protein (${fmt(perKg, 2)} g/kg).`;
-    if (perKg < cfg.protein.perMealPerKg.min) why += ` Unter ${cfg.protein.perMealPerKg.min} g/kg pro Mahlzeit: weniger, dafür größere Mahlzeiten wären besser (Schoenfeld & Aragon 2018).`;
-    else why += ` Im Zielbereich ${cfg.protein.perMealPerKg.min}–${cfg.protein.perMealPerKg.max} g/kg (Schoenfeld & Aragon 2018).`;
+    if (perKg < cfg.protein.perMealPerKg.min) why += ` Etwas unter ${cfg.protein.perMealPerKg.min} g/kg pro Mahlzeit. Entscheidend ist die Tagesmenge; wer mag, packt in einzelne Mahlzeiten etwas mehr (Schoenfeld & Aragon 2018).`;
+    else why += ` Gut verteilt (Schoenfeld & Aragon 2018: ca. ${cfg.protein.perMealPerKg.min}–${cfg.protein.perMealPerKg.max} g/kg). Ein Maximum pro Mahlzeit gibt es nicht, die Tagesmenge zählt am meisten (Trommelen 2023).`;
     perMeal = { meals: n, proteinG: pm, carbsG: avg.carbsG / n, fatG: fatG / n, why };
   }
 

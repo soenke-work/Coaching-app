@@ -61,7 +61,7 @@ export default function ClientList() {
         const s = full.suggestion;
         if (s && s.kcalChange !== 0) row.adjust = s.kcalChange;
         if (full.phaseDue) row.due = full.phaseDue.seg ? full.phaseDue.seg.label : 'Ziel erreicht';
-        row.signals = checkInSignals({ checkIns: cis, phases: allPhases, sex: c.profile.sex, cycleTracking: c.profile.cycleTracking, bmrKcal: full.result.bmr.main.value, today });
+        row.signals = checkInSignals({ checkIns: cis, phases: allPhases, sex: c.profile.sex, cycleTracking: c.profile.cycleTracking, ffmKg: full.result.ffm?.value, exerciseKcalPerDay: full.result.tdeeDetail.exerciseKcalPerDay, today });
       } catch { /* unvollständiges Profil */ }
       if (ws.length) {
         const days = trainingOverview(ws, c.training).filter(d => d.active);

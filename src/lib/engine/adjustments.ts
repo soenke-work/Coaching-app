@@ -13,6 +13,8 @@ export interface AdjustmentSuggestion {
   actualRatePct: number;
   targetRatePct: number;
   extra: string[];
+  /** Vorschlag zurückgestellt: Gewicht wahrscheinlich durch Wassereinlagerung im Zyklus erhöht */
+  deferred?: 'zyklus';
 }
 
 /**
@@ -25,7 +27,7 @@ export function suggestAdjustment(
     targetRatePct: number;
     currentFatG: number;
     fatMinG: number;
-    checkIns: (CheckInData & { hunger?: number; energy?: number })[];
+    checkIns: (CheckInData & { hunger?: number; energy?: number; period?: boolean; cyclePhase?: string })[];
     phaseStart?: string;
   },
   cfg: EngineConfig = defaultConfig,
@@ -66,6 +68,16 @@ export function suggestAdjustment(
     reason: `Rate im Plan (Ist ${fmt(actual, 2)} % vs. Soll ${fmt(tgt, 2)} % KG/Woche). Keine Kalorienänderung nötig.`,
   } : null;
 
+  // Gewicht höher als geplant, und die letzte Woche lag kurz vor oder in der Periode: oft 0,5–1 kg Wasser [Studie].
+  // Dann eine Woche abwarten statt Kalorien zu senken.
+  const heavier = allTooSlowForCut || allTooFastForBulk;
+  if (heavier && (last.period || last.cyclePhase === 'luteal' || last.cyclePhase === 'menstruation')) {
+    return {
+      kcalChange: 0, carbsChangeG: 0, fatChangeG: 0, actualRatePct: actual, targetRatePct: tgt, deferred: 'zyklus',
+      extra: [...extra, 'Nächste Woche erneut prüfen. Bleibt es dann (nach der Periode) so, wird angepasst.'],
+      reason: `${isCut(p.phase) ? 'Abnahme' : 'Zunahme'} scheinbar ${isCut(p.phase) ? 'zu langsam' : 'zu schnell'} (Ist ${fmt(actual, 2)} % vs. Soll ${fmt(tgt, 2)} % KG/Woche), aber die letzte Woche lag ${last.cyclePhase === 'luteal' ? 'in der zweiten Zyklushälfte' : 'in der Periode'}. Dann lagert der Körper oft 0,5–1 kg Wasser ein. Deshalb noch keine Kalorienänderung.`,
+    };
+  }
   const diffKgWeek = ((tgt - actual) / 100) * w;
   let kcal = (diffKgWeek * cfg.kcalPerKg) / 7;
   kcal = Math.sign(kcal) * Math.min(Math.abs(kcal), a.maxStepKcal);

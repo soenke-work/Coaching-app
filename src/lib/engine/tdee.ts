@@ -10,6 +10,8 @@ export interface TdeeResult {
   components: Explained[];
   /** Verbrauch pro Krafttrainingseinheit (netto), für Trainingstag/Ruhetag */
   strengthKcalPerSession: number;
+  /** Trainingsverbrauch pro Tag (Kraft + Cardio, netto, Wochenschnitt), für die Energieverfügbarkeit */
+  exerciseKcalPerDay: number;
   /** Effektiver PAL (TDEE ÷ BMR) */
   impliedPal: number;
   notes: string[];
@@ -37,6 +39,7 @@ export function calcTdee(
   const strengthPerSession = netMetKcal(cfg.strengthMet[a.strength.intensity], w, a.strength.minutesPerSession);
   let formulaTdee: number;
   let formulaWhy: string;
+  let exerciseKcalPerDay = (strengthPerSession * a.strength.sessionsPerWeek) / 7;
 
   if (a.mode === 'pal') {
     const pal = a.pal ?? 1.5;
@@ -65,6 +68,7 @@ export function calcTdee(
       cardioDay += (perSession * c.sessionsPerWeek) / 7;
       cardioParts.push(`${c.type.replace('_', ' ')} ${c.sessionsPerWeek} × ${c.minutesPerSession} min, MET ${cfg.cardioMet[c.type]} → ${fmt(perSession)} kcal/Einheit`);
     }
+    exerciseKcalPerDay += cardioDay;
     if (a.cardio.length) components.push(ex('Cardio', cardioDay, 'kcal', cardioParts.join('; ') + ' (Wochensumme ÷ 7, netto).'));
     const sub = bmr + jobKcal + sk + strengthWeek / 7 + cardioDay;
     const tef = (sub * cfg.tef) / (1 - cfg.tef);
@@ -91,6 +95,7 @@ export function calcTdee(
   return {
     formula, main, components,
     strengthKcalPerSession: a.mode === 'pal' ? 0 : strengthPerSession,
+    exerciseKcalPerDay,
     impliedPal: main.value / bmr,
     notes,
   };
