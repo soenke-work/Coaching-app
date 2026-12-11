@@ -31,6 +31,8 @@ export interface TrainingPart { sessions: number; stronger: number; compared: nu
 
 export interface ReportContent {
   kind: 'quartal' | 'zwischen' | 'abschluss';
+  /** Motivationsbericht: nur Positives (Werte unverändert, Negatives wird weggelassen) */
+  positiveOnly?: boolean;
   /** Beginn (ausschließlich) und Ende */
   from: string;
   to: string;
@@ -309,15 +311,53 @@ export function progressReport(ctx: ReportCtx, kind: 'zwischen' | 'abschluss', w
     for (const k of ['Arm', 'Brust', 'Oberschenkel']) { const r = up(k, 0.5); if (r) hl.push(`${k} +${n1(r.change!)} cm`); }
     if (type === 'zunehmen') { const x = up('Gewicht', 0.5); if (x) hl.push(`${n1(x.change!)} kg schwerer`); }
   }
-  if (training && training.stronger > 0) hl.push(`bei ${training.stronger} von ${training.compared} Übungen stärker geworden`);
+  if (training && training.stronger > 0) hl.push(kind === 'zwischen' ? `bei ${training.stronger} ${training.stronger === 1 ? 'Übung' : 'Übungen'} stärker geworden` : `bei ${training.stronger} von ${training.compared} Übungen stärker geworden`);
 
   const phasesTimeline: PhaseLine[] = [...ctx.phases].sort((a, b) => a.startDate.localeCompare(b.startDate))
     .map(p => ({ label: ctx.phaseLabel(p), weeks: Math.max(1, Math.round(days(p.startDate, p.endDate ?? to) / 7)) }));
 
-  return {
+  const content: ReportContent = {
     kind, from: start, to, goalText: goalText(ctx.client), achieved, highlights: hl, rows,
     targets: targetLines({ weeks: ctx.weeks, phases: ctx.phases, from: ctx.checkIns[0]?.date ?? start, to, hasSteps: ctx.hasSteps, sessions: ctx.client.profile.strengthSessionsPerWeek }),
     phases: phasesTimeline, series: seriesFor(pts, start, to),
     training: withTraining ? training : undefined,
+  };
+  return kind === 'zwischen' ? positiveOnly(content, type) : content;
+}
+
+/** Richtung, die fürs Ziel positiv ist: -1 = weniger ist gut, +1 = mehr ist gut, 0 = nicht zeigen */
+function goodDirection(label: string, type: keyof typeof ORDER): -1 | 0 | 1 {
+  const down = ['Taille', 'Hüfte', 'Körperfett', 'Fettmasse'];
+  const up = ['Magermasse', 'Arm', 'Brust'];
+  if (down.includes(label)) return -1;
+  if (up.includes(label)) return 1;
+  if (label === 'Oberschenkel') return type === 'abnehmen' || type === 'allgemein' ? -1 : 1;
+  if (label === 'Gewicht') return type === 'abnehmen' || type === 'allgemein' ? -1 : type === 'rekomp' ? 0 : 1;
+  return 0;
+}
+/** kleinste Veränderung, die als echter Fortschritt zählt (darunter Messrauschen) */
+const MIN_CHANGE: Record<string, number> = { kg: 0.3, cm: 0.5, '%': 0.3 };
+
+/**
+ * Zwischenbericht als Motivator: Alles, was nicht in Richtung Ziel geht, wird weggelassen.
+ * Gezeigte Zahlen bleiben genau die echten Werte.
+ */
+export function positiveOnly(c: ReportContent, type: keyof typeof ORDER): ReportContent {
+  const good = (label: string, unit: string, change?: number) => {
+    const dir = goodDirection(label, type);
+    return change != null && dir !== 0 && change * dir >= (MIN_CHANGE[unit] ?? 0.3);
+  };
+  const seriesKey: Record<string, string> = { 'Gewicht (Wochenschnitt)': 'Gewicht', Taille: 'Taille' };
+  const tr = c.training;
+  return {
+    ...c,
+    positiveOnly: true,
+    rows: c.rows.filter(r => good(r.label, r.unit, r.change)),
+    targets: c.targets.filter(t => t.ok).map(t => ({ ...t, missing: 0 })),
+    series: c.series.filter(s => {
+      const p = s.points;
+      return p.length >= 2 && good(seriesKey[s.label] ?? s.label, s.unit, p[p.length - 1].v - p[0].v);
+    }),
+    training: tr && tr.stronger > 0 ? tr : undefined,
   };
 }

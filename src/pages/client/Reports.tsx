@@ -13,7 +13,7 @@ export type ReportMode = 'quartal' | 'zwischen' | 'abschluss';
 
 const INFO: Record<ReportMode, string> = {
   quartal: 'Nur dieses Quartal (12 Wochen ab dem ersten Check-in gezählt): Körper jetzt und Veränderung, Wochenziele (X von 12 Wochen), Phasen mit geplant und erreicht, Kurven, auf Wunsch Training. Dein Kommentar steht unten.',
-  zwischen: 'Alles seit Start, nach dem Ziel des Klienten gewichtet: zuerst das, was fürs Ziel zählt. „Ziel erreicht" erscheint nur, wenn es zu 100 % geschafft ist. Dein Kommentar steht unten.',
+  zwischen: 'Motivationsbericht, alles seit Start: Es steht nur drin, was sich in Richtung Ziel bewegt hat (Körperwerte, Wochenziele mit Haken, Kurven, Übungen, die stärker geworden sind). Alles andere wird weggelassen, die gezeigten Zahlen sind echt und unverändert. Dein Kommentar steht unten.',
   abschluss: 'Wie der Zwischenbericht (alles seit Start, nach Ziel gewichtet), als Abschluss formuliert. Dein Kommentar steht unten.',
 };
 

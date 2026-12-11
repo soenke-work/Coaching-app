@@ -110,7 +110,7 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
   // Wochenziele
   if (x.targets.length) {
     heading('Deine Wochenziele', 80 + x.targets.length * 20);
-    para(`In wie vielen Wochen du das jeweilige Ziel geschafft hast. Ab 80 % der Wochen gibt es einen Haken. Nicht eingetragene Wochen zählen als nicht geschafft.`, 8.5, GREY);
+    para(x.positiveOnly ? 'Diese Wochenziele hast du in mindestens 80 % der Wochen geschafft:' : 'In wie vielen Wochen du das jeweilige Ziel geschafft hast. Ab 80 % der Wochen gibt es einen Haken. Nicht eingetragene Wochen zählen als nicht geschafft.', 8.5, GREY);
     y -= 4;
     for (const t of x.targets) {
       need(20);
@@ -159,7 +159,9 @@ export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Pro
   // Training
   if (x.training && x.training.compared > 0) {
     heading('Dein Training', 70 + x.training.highlights.length * 19);
-    para(`${x.training.sessions} Trainingseinheiten. Stärker geworden bei ${x.training.stronger} von ${x.training.compared} Übungen.`, 10.5);
+    para(x.positiveOnly
+      ? `${x.training.sessions} Trainingseinheiten. Bei ${x.training.stronger} ${x.training.stronger === 1 ? 'Übung' : 'Übungen'} bist du stärker geworden.`
+      : `${x.training.sessions} Trainingseinheiten. Stärker geworden bei ${x.training.stronger} von ${x.training.compared} Übungen.`, 10.5);
     if (x.training.highlights.length) {
       y -= 2;
       para('Dein stärkster Satz (kg x Wiederholungen), vorher und jetzt:', 8.5, GREY);

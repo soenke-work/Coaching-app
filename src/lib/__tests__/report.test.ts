@@ -92,7 +92,7 @@ describe('Zwischen- und Abschlussbericht', () => {
   it('Muskelaufbau: Magermasse zuerst, Training seit Start', () => {
     const ws = [w('2026-01-02T18:00', 'Bankdrücken', 40, 8), w('2026-02-02T18:00', 'Bankdrücken', 42.5, 8), w('2026-03-20T18:00', 'Bankdrücken', 45, 8),
       w('2026-02-10T18:00', 'Dips', 0, 8), w('2026-03-21T18:00', 'Dips', 0, 6)];
-    const r = progressReport(ctx(client({ directions: ['muskel'], mode: 'asap' }), cis, ws), 'zwischen', true);
+    const r = progressReport(ctx(client({ directions: ['muskel'], mode: 'asap' }), cis, ws), 'abschluss', true);
     expect(r.rows[0].label).toBe('Magermasse');
     expect(r.training).toMatchObject({ compared: 2, stronger: 1 });
     expect(r.training?.highlights[0]).toMatchObject({ before: '40 × 8', after: '45 × 8' });
@@ -101,5 +101,26 @@ describe('Zwischen- und Abschlussbericht', () => {
     const r = progressReport(ctx(client({ directions: ['abnehmen'], lossMode: 'kg', lossKg: 4, mode: 'asap' }), cis), 'abschluss', false);
     const bytes = await generateReportPdf(r, { clientName: 'Anna', note: 'Stark gemacht!' });
     expect(bytes.length).toBeGreaterThan(1000);
+  });
+  it('Zwischenbericht: nur Positives, Zahlen unverändert; Abschluss bleibt vollständig', () => {
+    // Taille wird größer (gegen das Ziel), Gewicht sinkt
+    const bad = cis.map(c => (c.date === '2026-03-26' ? { ...c, waistCm: 93 } : c));
+    const ws = [w('2026-01-02T18:00', 'Bankdrücken', 40, 8), w('2026-03-20T18:00', 'Bankdrücken', 45, 8),
+      w('2026-01-03T18:00', 'Dips', 0, 10), w('2026-03-21T18:00', 'Dips', 0, 6)];
+    const c = client({ directions: ['abnehmen'], mode: 'asap' });
+    const z = progressReport(ctx(c, bad, ws), 'zwischen', true);
+    const a = progressReport(ctx(c, bad, ws), 'abschluss', true);
+    expect(z.positiveOnly).toBe(true);
+    expect(z.rows.find(r => r.label === 'Taille')).toBeUndefined();
+    expect(a.rows.find(r => r.label === 'Taille')?.change).toBe(1);
+    // gezeigte Werte identisch mit dem vollständigen Bericht
+    for (const r of z.rows) expect(r).toEqual(a.rows.find(x => x.label === r.label));
+    expect(z.rows.find(r => r.label === 'Magermasse')).toBeUndefined();
+    expect(z.series.map(s => s.label)).toEqual(['Gewicht (Wochenschnitt)']);
+    expect(a.series).toHaveLength(2);
+    expect(z.targets.every(t => t.ok && t.missing === 0)).toBe(true);
+    expect(a.targets.some(t => !t.ok)).toBe(true);
+    expect(z.highlights).toContain('bei 1 Übung stärker geworden');
+    expect(a.highlights).toContain('bei 1 von 2 Übungen stärker geworden');
   });
 });
