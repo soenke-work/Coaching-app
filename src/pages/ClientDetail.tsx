@@ -18,7 +18,7 @@ const tabs = [
   { path: 'training', label: 'Training' },
   { path: 'ziel', label: 'Ziel-Planer' },
   { path: 'phasen', label: 'Phasen' },
-  { path: 'pdf', label: 'PDF' },
+  { path: 'pdf', label: 'Fahrplan' },
   { path: 'profil', label: 'Profil' },
 ];
 

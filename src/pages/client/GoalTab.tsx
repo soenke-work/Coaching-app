@@ -11,6 +11,7 @@ import { AmpelBadge, Button, Card, Empty, Warnings, cx, kcal, n0, n1 } from '../
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 import { GoalEditor } from './GoalEditor';
 import type { TabProps } from './shared';
+import { StartPlanCard } from './StartPlan';
 
 const roleColor: Record<string, string> = {
   aufbau: 'bg-emerald-400', mini_cut: 'bg-orange-400', cut: 'bg-red-400', rekomp: 'bg-teal-300', diet_break: 'bg-slate-400',
@@ -263,7 +264,7 @@ function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: Clie
   );
 }
 
-export default function GoalTab({ client, full, cfg }: TabProps) {
+export default function GoalTab({ client, full, cfg, checkIns, workouts }: TabProps) {
   const plan = full.goal;
   const [editing, setEditing] = useState(!client.goal);
   const editor = <GoalEditor goal={client.goal ? normalizeGoal(client.goal) : undefined} sex={client.profile.sex} onChange={g => saveClient({ ...client, goal: g })} />;
@@ -285,8 +286,9 @@ export default function GoalTab({ client, full, cfg }: TabProps) {
       <PhaseDueBanner client={client} full={full} cfg={cfg} />
       <Warnings items={plan.warnings.map(text => ({ level: 'warnung' as const, text }))} />
       <PlanChooser plan={plan} client={client} full={full} cfg={cfg} />
+      {full.activePhase?.planRole && <StartPlanCard client={client} full={full} cfg={cfg} checkIns={checkIns} workouts={workouts} />}
 
-      <Card info="Die geplanten Phasen nacheinander mit Dauer, Tempo und kcal. Der Plan wird mit jedem Check-in aus dem echten Stand neu gerechnet, die Abfolge kann sich also ändern." title="Fahrplan">
+      <Card info="Die geplanten Phasen nacheinander mit Dauer, Tempo und kcal. Der Plan wird mit jedem Check-in aus dem echten Stand neu gerechnet, die Abfolge kann sich also ändern." title="Ablauf der Phasen">
         <Timeline plan={plan} compact />
         <div className="mt-4"><Roadmap plan={plan} nutrition={full.goalNutrition} /></div>
         <p className="mt-3 text-xs text-slate-500">kcal und Makros sind Startwerte je Phase; die laufende Phase wird über die Check-ins nachgesteuert.</p>
