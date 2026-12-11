@@ -2,7 +2,7 @@
  * Baukasten für ausfüllbare PDFs (Fragebogen, Wochen-Check-in): Abschnitte aus Zeilen mit
  * Textfeldern, Auswahl, Häkchen, Hinweisen und Info-Tabellen. Erzeugt mit pdf-lib im Browser.
  */
-import { PDFCheckBox, PDFDocument, PDFRadioGroup, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFCheckBox, PDFDocument, PDFName, PDFRadioGroup, PDFString, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 
 export type Opt = { value: string; label: string };
 export type Item =
@@ -79,6 +79,8 @@ export async function buildFormPdf(opts: {
     tf.addToPage(page, { x, y: yy, width: w, height: h, font, borderColor: LINE, borderWidth: 0.8, backgroundColor: FIELD_BG });
     tf.setFontSize(multiline ? 9 : 10);
   };
+  /** Kästchen und Auswahlpunkte: 16 pt, damit sie auch auf dem Handy mit dem Finger zu treffen sind */
+  const BOX = 16;
 
   // Kopf
   text(opts.coachName?.trim() || 'Coaching', M, y - 12, 10, bold, BRAND);
@@ -123,7 +125,7 @@ export async function buildFormPdf(opts: {
         const unit = (contentW - labelW) / tw;
         const heads = it0.cols.map(c => wrap(pdfSafe(c.label), font, 8, (c.w ?? 1) * unit - 4));
         const headH = Math.max(...heads.map(h => h.length)) * 10 + 4;
-        const rowH = 20;
+        const rowH = 26;
         need(headH + it0.rowLabels.length * rowH + 8);
         let x = M + labelW;
         it0.cols.forEach((c, i) => {
@@ -137,13 +139,13 @@ export async function buildFormPdf(opts: {
         y -= headH;
         it0.rowLabels.forEach((rl, r) => {
           if (r % 2 === 0) page.drawRectangle({ x: M, y: y - rowH, width: contentW, height: rowH, color: rgb(0.975, 0.98, 0.985) });
-          text(rl, M + 4, y - 13, 9, bold, INK);
+          text(rl, M + 4, y - rowH / 2 - 3, 9, bold, INK);
           let cx = M + labelW;
           for (const c of it0.cols) {
             const cw = (c.w ?? 1) * unit;
             const fname = `${it0.name}_${c.key}_${r}`;
-            if (c.type === 'check') form.createCheckBox(fname).addToPage(page, { x: cx + cw / 2 - 6, y: y - 16, width: 12, height: 12, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-            else textField(fname, cx + 3, y - 17, cw - 6, 14);
+            if (c.type === 'check') form.createCheckBox(fname).addToPage(page, { x: cx + cw / 2 - BOX / 2, y: y - rowH / 2 - BOX / 2, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+            else textField(fname, cx + 3, y - rowH + 4, cw - 6, rowH - 8);
             cx += cw;
           }
           y -= rowH;
@@ -166,12 +168,12 @@ export async function buildFormPdf(opts: {
         head();
         it0.rows.forEach((r, i) => {
           const lines = Math.max(rowLines[i].name.length, rowLines[i].target.length);
-          const h = Math.max(22, lines * 11 + 8);
+          const h = Math.max(26, lines * 11 + 8);
           if (y - h < M + 20) { newPage(); head(); }
           if (i % 2 === 0) page.drawRectangle({ x: M, y: y - h, width: contentW, height: h, color: rgb(0.975, 0.98, 0.985) });
           rowLines[i].name.forEach((l, j) => text(l, M + 4, y - 13 - j * 11, 9, bold, INK));
           rowLines[i].target.forEach((l, j) => text(l, M + nameW, y - 13 - j * 11, 8.5, font, INK));
-          for (let k = 0; k < r.sets; k++) textField(`${it0.name}_${it0.start + i}_${k}`, M + nameW + targetW + k * setW + 2, y - 18, setW - 6, 14);
+          for (let k = 0; k < r.sets; k++) textField(`${it0.name}_${it0.start + i}_${k}`, M + nameW + targetW + k * setW + 2, y - 22, setW - 6, 18);
           y -= h;
         });
         y -= 10;
@@ -181,49 +183,50 @@ export async function buildFormPdf(opts: {
         const ct = wrap(pdfSafe(it0.text), font, 9, contentW - 20);
         need(ct.length * 12 + 60);
         const cb = form.createCheckBox(it0.name);
-        cb.addToPage(page, { x: M, y: y - 9, width: 12, height: 12, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-        for (const l of ct) { text(l, M + 20, y - 7, 9, font, INK); y -= 12; }
+        cb.addToPage(page, { x: M, y: y - 12, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+        for (const l of ct) { text(l, M + 24, y - 7, 9, font, INK); y -= 12; }
+        y -= 4;
         y -= 8;
         text('Datum (TT.MM.JJJJ)', M, y - 9, 8.5);
         text('Name (gilt als Unterschrift)', M + 170, y - 9, 8.5);
-        textField(`${it0.name}_datum`, M, y - 30, 150, 16);
-        textField(`${it0.name}_name`, M + 170, y - 30, contentW - 170, 16);
-        y -= 44;
+        textField(`${it0.name}_datum`, M, y - 32, 150, 18);
+        textField(`${it0.name}_name`, M + 170, y - 32, contentW - 170, 18);
+        y -= 46;
         continue;
       }
       if (it0.kind === 'checks') {
         const cols = it0.cols ?? 3;
-        need(30 + Math.ceil(it0.options.length / cols) * 16);
+        need(32 + Math.ceil(it0.options.length / cols) * 22);
         text(it0.label, M, y - 9, 8.5);
         let cx = M, cy = y - 26;
         const colW = contentW / cols;
         it0.options.forEach((o, i) => {
-          if (i > 0 && i % cols === 0) { cx = M; cy -= 16; }
-          form.createCheckBox(o.name).addToPage(page, { x: cx, y: cy - 1, width: 11, height: 11, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-          text(o.label, cx + 16, cy + 1, 9, font, INK);
+          if (i > 0 && i % cols === 0) { cx = M; cy -= 22; }
+          form.createCheckBox(o.name).addToPage(page, { x: cx, y: cy - 4, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+          text(o.label, cx + BOX + 6, cy + 1, 9, font, INK);
           cx += colW;
         });
-        y = cy - 18;
+        y = cy - 20;
         continue;
       }
       if (it0.kind === 'radio') {
-        need(36);
+        need(42);
         text(it0.label, M, y - 9, 8.5);
         const rg = form.createRadioGroup(it0.name);
         let cx = M;
         for (const o of it0.options) {
           const lw = font.widthOfTextAtSize(pdfSafe(o.label), 9);
-          if (cx + 16 + lw > A4.w - M) break;
-          rg.addOptionToPage(o.value, page, { x: cx, y: y - 27, width: 11, height: 11, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-          text(o.label, cx + 16, y - 25, 9, font, INK);
-          cx += 16 + lw + 18;
+          if (cx + BOX + 6 + lw > A4.w - M) break;
+          rg.addOptionToPage(o.value, page, { x: cx, y: y - 32, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+          text(o.label, cx + BOX + 6, y - 27, 9, font, INK);
+          cx += BOX + 6 + lw + 16;
         }
-        y -= 36;
+        y -= 42;
         continue;
       }
       // Textfelder nebeneinander (Raster aus 4 Spalten)
       const items = row as Extract<Item, { kind: 'text' }>[];
-      const rowH = Math.max(...items.map(it => 30 + ((it.lines ?? 1) - 1) * 12));
+      const rowH = Math.max(...items.map(it => 32 + ((it.lines ?? 1) - 1) * 12));
       need(rowH + 6);
       const gap = 10;
       const colW = (contentW - 3 * gap) / 4;
@@ -232,10 +235,10 @@ export async function buildFormPdf(opts: {
         const span = Math.min(4, it.w ?? 1);
         const fieldW = span * colW + (span - 1) * gap;
         text(it.label, x, y - 9, 8.5);
-        const h = 16 + ((it.lines ?? 1) - 1) * 12;
+        const h = 18 + ((it.lines ?? 1) - 1) * 12;
         const unitW = it.unit ? font.widthOfTextAtSize(it.unit, 9) + 6 : 0;
         textField(it.name, x, y - 14 - h, fieldW - unitW, h, (it.lines ?? 1) > 1, it.value);
-        if (it.unit) text(it.unit, x + fieldW - unitW + 4, y - 14 - h + 4, 9);
+        if (it.unit) text(it.unit, x + fieldW - unitW + 4, y - 14 - h + 5, 9);
         x += fieldW + gap;
       }
       y -= rowH + 6;
@@ -245,7 +248,26 @@ export async function buildFormPdf(opts: {
 
   const pages = pdf.getPages();
   pages.forEach((pg, i) => pg.drawText(`Seite ${i + 1} von ${pages.length}`, { x: A4.w - M - 60, y: 22, size: 8, font, color: GREY }));
+  await completeFormResources(pdf, font);
   return pdf.save();
+}
+
+/**
+ * Formular-Ressourcen nach PDF-Standard ergänzen: Schriften im Formular-Verzeichnis (/DR) und
+ * Häkchen-Schrift für Kästchen. pdf-lib lässt beides weg; Chrome und Firefox stört das nicht,
+ * strengere Anzeigen (Apple, manche Handy-Apps) lassen Felder sonst teils nicht bearbeiten.
+ */
+async function completeFormResources(pdf: PDFDocument, font: PDFFont) {
+  const form = pdf.getForm();
+  const zadb = await pdf.embedFont(StandardFonts.ZapfDingbats);
+  form.acroForm.dict.set(PDFName.of('DR'), pdf.context.obj({ Font: { Helv: font.ref, Helvetica: font.ref, ZaDb: zadb.ref } }));
+  form.acroForm.dict.set(PDFName.of('DA'), PDFString.of('/Helv 0 Tf 0 g'));
+  const btnDa = PDFString.of('/ZaDb 0 Tf 0 g');
+  for (const f of form.getFields()) {
+    if (!(f instanceof PDFCheckBox || f instanceof PDFRadioGroup)) continue;
+    f.acroField.dict.set(PDFName.of('DA'), btnDa);
+    for (const w of f.acroField.getWidgets()) w.dict.set(PDFName.of('DA'), btnDa);
+  }
 }
 
 /** Felder einer PDF auslesen (Name → Text bzw. gewählte Option bzw. 'ja' bei Häkchen) und die Stichwörter */
