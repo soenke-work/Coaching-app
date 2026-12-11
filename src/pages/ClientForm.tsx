@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { IntakeResult } from '../lib/intake';
 import { db, newId, now, saveClient, todayIso } from '../data/db';
 import type { ClientProfile, ClientRecord, GoalSettings } from '../data/types';
 import { navyBodyFat, navyMeasureGuide, fatFreeMass, ageAt, type CardioType, type BfMethod } from '../lib/engine';
@@ -41,6 +42,13 @@ export default function ClientForm() {
   const [goal, setGoal] = useState<GoalSettings | undefined>();
   const [existing, setExisting] = useState<ClientRecord>();
   const [error, setError] = useState<string>();
+  // aus dem Fragebogen-PDF übernommen (neuer Klient)
+  const intake = (useLocation().state as { intake?: IntakeResult } | null)?.intake;
+  useEffect(() => {
+    if (id || !intake) return;
+    setName(intake.name); setConsentDate(intake.consentDate);
+    setP({ ...emptyProfile(), ...intake.profile }); setGoal(intake.goal);
+  }, [id, intake]);
 
   useEffect(() => {
     if (!id) return;
@@ -87,7 +95,7 @@ export default function ClientForm() {
     for (let s = 0; s < STEPS.length; s++) { const e = validate(s); if (e) { setError(e); setStep(s); return; } }
     const rec: ClientRecord = {
       id: existing?.id ?? newId(), createdAt: existing?.createdAt ?? now(), updatedAt: now(),
-      name: name.trim(), consentDate, profile: p as ClientProfile, goal, notes: existing?.notes,
+      name: name.trim(), consentDate, profile: p as ClientProfile, goal, notes: existing ? existing.notes : intake?.notes,
     };
     await saveClient(rec);
     // neuer Klient mit Ziel: direkt zum Ziel-Planer, dort Plan auswählen und starten
@@ -112,6 +120,14 @@ export default function ClientForm() {
           </button>
         ))}
       </div>
+
+      {!existing && intake && step === 0 && (
+        <div className="rounded-2xl bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">
+          <b>Aus dem Fragebogen übernommen</b> ({intake.filled} Felder). Bitte die Schritte kurz durchgehen und Fehlendes ergänzen. Die PDF als Nachweis der Einwilligung aufbewahren.
+          {intake.warnings.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-5 text-amber-800">{intake.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+          {intake.notes && <p className="mt-2 text-slate-600">Freitext landet in den Notizen: „{intake.notes.replace(/^Aus dem Fragebogen: /, '')}“</p>}
+        </div>
+      )}
 
       <Card>
         <div className="space-y-4">

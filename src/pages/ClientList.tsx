@@ -6,6 +6,7 @@ import { computeAll, fmtDate } from '../data/compute';
 import { phaseConfig, daysBetween } from '../lib/engine';
 import { Button, Empty, TextInput, cx } from '../ui/kit';
 import { useConfig } from '../ui/hooks';
+import { IntakeButtons } from '../ui/IntakeButtons';
 
 export default function ClientList() {
   const [q, setQ] = useState('');
@@ -39,6 +40,7 @@ export default function ClientList() {
         <h1 className="text-2xl font-bold">Klienten</h1>
         <Link to="/klient/neu"><Button>+ Neuer Klient</Button></Link>
       </div>
+      <IntakeButtons />
       {(rows?.length ?? 0) > 3 && <TextInput value={q} onChange={setQ} placeholder="Suchen…" />}
       {rows && rows.length === 0 && (
         <Empty>
