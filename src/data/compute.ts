@@ -1,8 +1,9 @@
 import {
   adaptiveTdee, calculateClient, ex, fmt, defaultConfig, planGoal, monthsToWeeks, weeksUntil, weekWeight, suggestAdjustment,
+  segmentNutrition, type NutritionBase, type SegmentNutrition, type GoalInput,
   type ClientInput, type EngineConfig, type ClientResult, type GoalPlan, type AdaptiveResult, type AdjustmentSuggestion,
 } from '../lib/engine';
-import type { CheckInRecord, ClientProfile, ClientRecord, PhaseRecord } from './types';
+import type { CheckInRecord, ClientProfile, ClientRecord, GoalSettings, PhaseRecord } from './types';
 
 /** Tiefes Zusammenführen der Standard-Config mit den Abweichungen aus den Einstellungen */
 export function mergeConfig(overrides?: Record<string, unknown>): EngineConfig {
@@ -66,6 +67,8 @@ export interface FullResult {
   activePhase?: PhaseRecord;
   suggestion: AdjustmentSuggestion | null;
   goal?: GoalPlan;
+  /** kcal/Makros je Phase des Ziel-Plans */
+  goalNutrition: SegmentNutrition[];
 }
 
 export function computeAll(
@@ -94,8 +97,9 @@ export function computeAll(
     if (suggestion && lastAdj && lastCi && lastAdj.date >= lastCi.date && suggestion.kcalChange !== 0) suggestion = null;
   }
   let goal: GoalPlan | undefined;
-  const g = client.goal;
-  if (g) {
+  let goalNutrition: SegmentNutrition[] = [];
+  const g = client.goal ? normalizeGoal(client.goal) : undefined;
+  if (g && g.directions?.length) {
     const weeks = g.mode === 'asap' ? undefined
       : g.mode === 'datum' && g.eventDate ? weeksUntil(today.toISOString().slice(0, 10), g.eventDate) : monthsToWeeks(g.months ?? 6);
     if (weeks == null || weeks > 0) {
@@ -103,10 +107,42 @@ export function computeAll(
         sex: input.sex, age: result.age, heightCm: input.heightCm, weightKg: input.weightKg, bodyFatPct: input.bodyFatPct,
         trainingYears: input.trainingYears,
         noHardCut: !!(client.profile.eatingDisorderHistory || client.profile.pregnantOrBreastfeeding),
-      }, { type: g.type, amountKg: g.amountKg, targetBfPct: g.targetBfPct, weeks }, cfg);
+      }, toGoalInput(g, weeks), cfg);
+      const base: NutritionBase = {
+        tdee: result.tdee.value, startWeightKg: input.weightKg, sex: input.sex, heightCm: input.heightCm, bfKnown: !goal.bfEstimated,
+        strengthKcalPerSession: result.tdeeDetail.strengthKcalPerSession,
+        strengthSessionsPerWeek: input.activity.strength.sessionsPerWeek, strengthMinutes: input.activity.strength.minutesPerSession,
+        mealsPerDay: input.mealsPerDay,
+      };
+      goalNutrition = goal.timeline.map(seg => segmentNutrition(seg, base, cfg));
     }
   }
-  return { cur, input, result, adaptive, activePhase, suggestion, goal };
+  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition };
+}
+
+/** Altes Zielformat in das neue übersetzen */
+export function normalizeGoal(g: GoalSettings): GoalSettings {
+  if (g.directions) return g;
+  const n: GoalSettings = { mode: g.mode, months: g.months, eventDate: g.eventDate, eventName: g.eventName, wishes: g.wishes };
+  if (g.type === 'muskel') return { ...n, directions: ['muskel'], muscleMode: 'kg', muscleKg: g.amountKg };
+  if (g.type === 'gewicht_zu') return { ...n, directions: ['zunehmen'], gainMode: 'kg', gainKg: g.amountKg };
+  if (g.type === 'kfa') return { ...n, directions: ['abnehmen'], lossMode: 'kfa', targetBfPct: g.targetBfPct };
+  if (g.type === 'gewicht_ab') return { ...n, directions: ['abnehmen'], lossMode: 'kg', lossKg: g.amountKg };
+  return { ...n, directions: [] };
+}
+
+export function toGoalInput(g: GoalSettings, weeks?: number): GoalInput {
+  const d = new Set(g.directions ?? []);
+  return {
+    weeks,
+    muscle: d.has('muskel') ? { kg: g.muscleMode === 'kg' ? g.muscleKg : undefined } : undefined,
+    gain: d.has('zunehmen') ? { kg: g.gainMode === 'kg' ? g.gainKg : undefined } : undefined,
+    loss: d.has('abnehmen')
+      ? g.lossMode === 'kg' ? { kg: g.lossKg } : g.lossMode === 'kfa' ? { bfPct: g.targetBfPct } : {}
+      : undefined,
+    wishes: g.wishes,
+    strategy: g.strategy,
+  };
 }
 
 export const fmtDate = (iso: string) => {

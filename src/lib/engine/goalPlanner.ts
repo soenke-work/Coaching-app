@@ -1,19 +1,36 @@
 import { defaultConfig, type EngineConfig } from './config';
-import { assessExperience, experienceLabel, phaseConfig } from './phases';
+import { assessExperience, experienceLabel, experienceLevel, phaseConfig } from './phases';
 import type { Experience, PhaseId, Sex } from './types';
 import { fmt, round1 } from './util';
 
-export type GoalType = 'muskel' | 'gewicht_zu' | 'gewicht_ab' | 'kfa';
 export type Ampel = 'gruen' | 'gelb' | 'rot';
 
+/** Kundenwünsche, die den Weg beeinflussen */
+export type Wish = 'immer_lean' | 'tempo_vor_optik' | 'nie_diaeten' | 'wenig_appetit' | 'kraft' | 'muskelerhalt' | 'diet_breaks';
+
+export const WISHES: { id: Wish; label: string; hint: string; for: 'aufbau' | 'abnehmen'; excludes?: Wish[] }[] = [
+  { id: 'immer_lean', label: 'Immer lean aussehen', hint: 'Noch weniger Fett: engerer KFA-Korridor, kleiner Überschuss, kein Bulk.', for: 'aufbau', excludes: ['tempo_vor_optik'] },
+  { id: 'tempo_vor_optik', label: 'Tempo vor Optik', hint: 'Mehr Fett ist okay, wenn es schneller geht (Bulk erlaubt).', for: 'aufbau', excludes: ['immer_lean'] },
+  { id: 'nie_diaeten', label: 'Möglichst nie diäten', hint: 'Keine Mini-Cuts: an der KFA-Obergrenze Rekomposition statt Defizit.', for: 'aufbau' },
+  { id: 'wenig_appetit', label: 'Wenig Appetit', hint: 'Höchstens ca. 200 kcal Überschuss, kein Bulk.', for: 'aufbau' },
+  { id: 'kraft', label: 'Kraft im Vordergrund', hint: 'Etwas mehr Überschuss ist okay (Helms 2023: mehr Kraftzuwachs beim Bankdrücken).', for: 'aufbau' },
+  { id: 'muskelerhalt', label: 'Extra vorsichtig mit Muskeln', hint: 'Muskelerhalt ist immer eingeplant. Das hier macht den Cut zusätzlich langsamer (75 % des Tempos) – Zusatznutzen nur schwach belegt (Garthe 2011).', for: 'abnehmen' },
+  { id: 'diet_breaks', label: 'Diet Breaks / Pausen', hint: 'Nach 10 Wochen Defizit 1 Woche Erhaltungskalorien.', for: 'abnehmen' },
+];
+
+/**
+ * Ziel: jede Richtung optional; Zahl fehlt = offen (so viel wie sinnvoll).
+ * Abnehmen offen = bis athletischer KFA. Alles offen = Planungszeitraum (12 Monate).
+ */
 export interface GoalInput {
-  type: GoalType;
-  /** kg (bei muskel / gewicht_zu / gewicht_ab) */
-  amountKg?: number;
-  /** Ziel-KFA in % (bei kfa) */
-  targetBfPct?: number;
-  /** Zeitraum in Wochen (aus Monaten oder Event-Datum). Fehlt er: so schnell wie sinnvoll möglich. */
+  muscle?: { kg?: number };
+  loss?: { kg?: number; bfPct?: number };
+  gain?: { kg?: number };
+  /** Zeitraum in Wochen; fehlt er: so schnell wie möglich */
   weeks?: number;
+  wishes?: Wish[];
+  /** vom Coach gewählte Strategie (Name), sonst Empfehlung */
+  strategy?: string;
 }
 
 export interface GoalClient {
@@ -23,12 +40,15 @@ export interface GoalClient {
   weightKg: number;
   bodyFatPct?: number;
   trainingYears: number;
-  /** z. B. bei Essstörungs-Vorgeschichte: kein harter Cut */
+  /** Essstörung in der Vorgeschichte, Schwangerschaft/Stillzeit: Cut-Tempo begrenzt */
   noHardCut?: boolean;
 }
 
+export type SegmentRole = 'aufbau' | 'mini_cut' | 'cut' | 'rekomp' | 'diet_break';
+
 export interface PlanSegment {
   phase: PhaseId | 'diet_break';
+  role: SegmentRole;
   label: string;
   startWeek: number;
   weeks: number;
@@ -36,6 +56,12 @@ export interface PlanSegment {
   endWeight: number;
   startBf: number;
   endBf: number;
+  /** Ø Gewichtsänderung in % KG/Woche (negativ = Abnahme) */
+  ratePct: number;
+  /** Ø kcal über/unter dem Bedarf pro Tag */
+  kcalDelta: number;
+  /** wann die Phase endet */
+  until: string;
 }
 
 export interface SeriesPoint { week: number; weightKg: number; bfPct: number; muscleKg: number }
@@ -46,8 +72,11 @@ export interface StrategyResult {
   muscleKg: number;
   endBfPct: number;
   fatChangeKg: number;
+  fatGainedKg: number;
+  maxBfPct: number;
   reached: boolean;
   chosen: boolean;
+  recommended: boolean;
 }
 
 export interface GoalPlan {
@@ -58,9 +87,16 @@ export interface GoalPlan {
   series: SeriesPoint[];
   totalWeeks: number;
   asap: boolean;
-  end: { weightKg: number; bfPct: number; muscleKg: number; fatChangeKg: number };
+  /** alle Ziele offen: fester Planungszeitraum */
+  horizon: boolean;
+  end: { weightKg: number; bfPct: number; muscleKg: number; fatChangeKg: number; fatGainedKg: number; maxBfPct: number };
   alternatives: string[];
-  strategies?: StrategyResult[];
+  strategies: StrategyResult[];
+  /** Name der gewählten Strategie und ob der Coach sie überschrieben hat */
+  chosen: string;
+  overridden: boolean;
+  /** Was die Wünsche kosten (nur für den Coach) */
+  wishCost?: string;
   warnings: string[];
   bfEstimated: boolean;
 }
@@ -72,7 +108,7 @@ export function deurenbergBf(sex: Sex, bmi: number, age: number) {
   return 1.2 * bmi + 0.23 * age - 10.8 * (sex === 'm' ? 1 : 0) - 5.4;
 }
 
-/** Realistische Muskelzunahme in kg pro Woche (Aragon-Modell) */
+/** Realistische maximale Muskelzunahme in kg pro Woche (Aragon-Modell) */
 export function muscleKgPerWeek(
   sex: Sex, weightKg: number, level: Experience, which: 'min' | 'mid' | 'max', cfg: EngineConfig = defaultConfig,
 ) {
@@ -82,6 +118,32 @@ export function muscleKgPerWeek(
   return ((pct / 100) * weightKg * f) / WEEKS_PER_MONTH;
 }
 
+/** Anteil des maximalen Muskelaufbaus bei einem Überschuss (kcal/Tag) */
+export function surplusShare(surplus: number, level: Experience, cfg: EngineConfig = defaultConfig) {
+  const r = cfg.plan.surplusResponse[level];
+  return 1 - (1 - r.base) * Math.exp(-Math.max(0, surplus) / r.tau);
+}
+
+/** Praktische Obergrenze im Cut nach KFA */
+export function cutRateCap(sex: Sex, bfPct: number, cfg: EngineConfig = defaultConfig) {
+  let r = cfg.plan.cutRateCaps[0].rate;
+  for (const c of cfg.plan.cutRateCaps) if (bfPct >= c.minBf[sex]) r = c.rate;
+  return r;
+}
+
+/** Schnellstes sinnvolles Cut-Tempo: Fettmasse (Alpert) und KFA-Obergrenze */
+export function bestCutRatePct(sex: Sex, weightKg: number, bfPct: number, cfg: EngineConfig = defaultConfig) {
+  return Math.min(alpertRatePct(weightKg, bfPct, cfg), cutRateCap(sex, bfPct, cfg));
+}
+
+/** Schnellstes muskelschonendes Tempo in % KG/Woche (Alpert 2005) */
+export function alpertRatePct(weightKg: number, bfPct: number, cfg: EngineConfig = defaultConfig) {
+  const fatKg = (weightKg * bfPct) / 100;
+  return ((cfg.plan.alpertKcalPerKgFat * fatKg * 7) / cfg.kcalPerKg / weightKg) * 100;
+}
+
+const cutPhaseFor = (rate: number): PhaseId => (rate >= 0.9 ? 'harter_cut' : rate >= 0.55 ? 'normaler_cut' : 'leichter_cut');
+
 type Rate = 'min' | 'mid' | 'max';
 
 class Sim {
@@ -90,334 +152,460 @@ class Sim {
   lean: number;
   startFat: number;
   muscle = 0;
+  fatGained = 0;
+  maxBf: number;
+  miniCuts = 0;
+  /** Woche, in der das Abnehm-Ziel erstmals erreicht war (Zeitraum-Planung) */
+  lossHitWeek?: number;
+  lossCheck?: () => boolean;
   timeline: PlanSegment[] = [];
   series: SeriesPoint[] = [];
   weeksInDeficit = 0;
-  hardWeeks = 0;
   private c: GoalClient;
   private cfg: EngineConfig;
   private rate: Rate;
-  constructor(c: GoalClient, bf: number, cfg: EngineConfig, rate: Rate = 'mid') {
-    this.c = c; this.cfg = cfg; this.rate = rate;
+  private realBf: boolean;
+  constructor(c: GoalClient, bf: number, cfg: EngineConfig, rate: Rate, realBf: boolean) {
+    this.c = c; this.cfg = cfg; this.rate = rate; this.realBf = realBf;
     this.fat = (c.weightKg * bf) / 100;
     this.startFat = this.fat;
     this.lean = c.weightKg - this.fat;
+    this.maxBf = bf;
     this.point();
   }
   get weight() { return this.fat + this.lean; }
   get bf() { return (this.fat / this.weight) * 100; }
   get fatChange() { return this.fat - this.startFat; }
-  /** Erfahrung zum aktuellen Zeitpunkt: wächst mit der Magermasse (Abstand zum Limit) und den Trainingsjahren */
   get exp() {
     return assessExperience({
       trainingYears: this.c.trainingYears + this.week / 52, sex: this.c.sex, heightCm: this.c.heightCm,
-      ffmKg: this.c.bodyFatPct != null ? this.lean : undefined,
+      ffmKg: this.realBf ? this.lean : undefined,
     }, this.cfg);
   }
   private point() { this.series.push({ week: this.week, weightKg: round1(this.weight), bfPct: round1(this.bf), muscleKg: round1(this.muscle) }); }
-  /** maximal mögliche Muskelzunahme diese Woche für eine Phase */
-  possible(kind: keyof EngineConfig['muscleRateFactor']) {
+  /** Stufe für Aufbau im Defizit: bei hohem KFA nach Trainingsjahren (FFMI ist bei Übergewicht zu hoch) */
+  deficitLevel(): Experience {
+    return this.bf > this.cfg.plan.cutMuscleMinBf[this.c.sex] ? experienceLevel(this.c.trainingYears + this.week / 52, this.cfg) : this.exp.level;
+  }
+  /** maximal möglicher Muskelaufbau pro Woche (0 am natürlichen Limit) */
+  maxMuscle(level?: Experience) {
     const e = this.exp;
     if (e.potential != null && e.potential >= 1) return 0;
-    return muscleKgPerWeek(this.c.sex, this.weight, e.level, this.rate, this.cfg) * this.cfg.muscleRateFactor[kind][e.level];
+    return muscleKgPerWeek(this.c.sex, this.weight, level ?? e.level, this.rate, this.cfg);
+  }
+  /** Cut-Tempo dieser Woche */
+  cutRate(wishes: Set<Wish>, pace?: number, aboveAlpert = false) {
+    const p = this.cfg.plan;
+    let r = alpertRatePct(this.weight, this.bf, this.cfg);
+    if (wishes.has('muskelerhalt')) r *= p.muscleSparingFactor;
+    const cap = this.c.noHardCut || this.c.age < 18 ? p.guardedCutRatePct : cutRateCap(this.c.sex, this.bf, this.cfg);
+    if (aboveAlpert) r = cap;
+    r = Math.min(r, cap);
+    if (pace != null) r = Math.min(r, Math.max(pace, 0.2));
+    return Math.max(r, 0.15);
   }
 
-  /** Eine Woche einer Phase simulieren und in Zeitstrahl/Serie eintragen */
-  step(phase: PlanSegment['phase'], ratePct = 0) {
+  private record(phase: PlanSegment['phase'], role: SegmentRole, label: string, sw: number, sb: number, kcalDelta: number) {
+    this.week++;
+    this.maxBf = Math.max(this.maxBf, this.bf);
+    if (this.lossHitWeek == null && this.lossCheck?.()) this.lossHitWeek = this.week;
+    this.point();
+    const last = this.timeline[this.timeline.length - 1];
+    if (last && (last.phase === phase || role === 'mini_cut') && last.role === role && last.label === label && last.startWeek + last.weeks === this.week - 1) {
+      if (role === 'mini_cut') last.phase = phase;
+      last.kcalDelta = (last.kcalDelta * last.weeks + kcalDelta) / (last.weeks + 1);
+      last.weeks++; last.endWeight = this.weight; last.endBf = this.bf;
+      last.ratePct = ((last.endWeight - last.startWeight) / last.startWeight / last.weeks) * 100;
+    } else {
+      this.timeline.push({
+        phase, role, label, startWeek: this.week - 1, weeks: 1, startWeight: sw, endWeight: this.weight, startBf: sb, endBf: this.bf,
+        ratePct: ((this.weight - sw) / sw) * 100, kcalDelta, until: '',
+      });
+    }
+  }
+
+  build(phase: 'lean_bulk' | 'bulk', surplus: number) {
+    const sw = this.weight, sb = this.bf;
+    const p = this.cfg.plan;
+    const energy = surplus * 7;
+    const m = Math.min(this.maxMuscle() * surplusShare(surplus, this.exp.level, this.cfg), energy / p.kcalPerKgLean);
+    const fat = (energy - m * p.kcalPerKgLean) / this.cfg.kcalPerKg;
+    this.lean += m; this.muscle += m; this.fat += fat; this.fatGained += Math.max(0, fat);
+    this.weeksInDeficit = 0;
+    this.record(phase, 'aufbau', `${phase === 'lean_bulk' ? 'Lean Bulk' : 'Bulk'} +${surplus} kcal`, sw, sb, surplus);
+  }
+
+  cutStep(ratePct: number, role: 'cut' | 'mini_cut') {
+    const sw = this.weight, sb = this.bf;
+    const p = this.cfg.plan, cfg = this.cfg;
+    const loss = (ratePct / 100) * this.weight;
+    const deficit = (loss * cfg.kcalPerKg) / 7;
+    const alpert = p.alpertKcalPerKgFat * this.fat;
+    const excess = Math.max(0, deficit / alpert - 1);
+    const leanFrac = Math.min(p.leanLossMax, p.leanLossBase + p.leanLossPerExcess * excess);
+    const lvl = this.deficitLevel();
+    const gain = this.bf > p.cutMuscleMinBf[this.c.sex] ? this.maxMuscle(lvl) * cfg.muscleRateFactor.cut[lvl] : 0;
+    const leanChange = -loss * leanFrac + gain;
+    this.lean += leanChange; this.fat += -loss - leanChange;
+    // Muskelverlust zählt nur über dem Grundanteil (der ist v. a. Wasser/Glykogen)
+    this.muscle += gain - loss * (leanFrac - p.leanLossBase);
+    this.weeksInDeficit++;
+    const phase = cutPhaseFor(ratePct);
+    this.record(phase, role, role === 'mini_cut' ? 'Mini-Cut' : phaseConfig(phase, cfg).label, sw, sb, -deficit);
+  }
+
+  recomp() {
     const sw = this.weight, sb = this.bf;
     const cfg = this.cfg;
-    if (phase === 'lean_bulk' || phase === 'bulk') {
-      const gain = (ratePct / 100) * this.weight;
-      const m = Math.min(gain, this.possible(phase));
-      this.lean += m; this.muscle += m; this.fat += gain - m;
-      this.weeksInDeficit = 0;
-    } else if (phase === 'rekomp') {
-      const loss = (cfg.recompRatePct / 100) * this.weight;
-      const m = this.possible('rekomp');
-      this.lean += m; this.muscle += m; this.fat -= loss + m;
-      this.weeksInDeficit++;
-    } else if (phase.endsWith('_cut')) {
-      const loss = (ratePct / 100) * this.weight;
-      const m = this.bf > cfg.cutFirstBf[this.c.sex] ? this.possible('cut') : 0;
-      const leanChange = -loss * cfg.leanLossFraction + m;
-      this.lean += leanChange; this.muscle += m; this.fat -= loss + leanChange;
-      this.weeksInDeficit++;
-      if (phase === 'harter_cut') this.hardWeeks++;
-    } else {
-      this.weeksInDeficit = 0; // Erhalt / Diet Break
-    }
-    this.week++;
-    this.point();
-    const label = phase === 'diet_break' ? 'Diet Break (Erhalt)' : phaseConfig(phase, cfg).label;
-    const last = this.timeline[this.timeline.length - 1];
-    if (last && last.phase === phase && last.startWeek + last.weeks === this.week - 1) {
-      last.weeks++; last.endWeight = this.weight; last.endBf = this.bf;
-    } else {
-      this.timeline.push({ phase, label, startWeek: this.week - 1, weeks: 1, startWeight: sw, endWeight: this.weight, startBf: sb, endBf: this.bf });
-    }
+    const loss = (cfg.recompRatePct / 100) * this.weight;
+    const lvl = this.deficitLevel();
+    const m = this.maxMuscle(lvl) * cfg.muscleRateFactor.rekomp[lvl];
+    this.lean += m; this.muscle += m; this.fat -= loss + m;
+    this.record('rekomp', 'rekomp', 'Rekomposition', sw, sb, -(loss * cfg.kcalPerKg) / 7);
   }
 
-  /** Cut mit fester Rate und automatischen Diet Breaks */
-  cut(phase: PhaseId, ratePct: number, until: () => boolean, maxWeek: number) {
+  maintain() {
+    const sw = this.weight, sb = this.bf;
+    this.weeksInDeficit = 0;
+    this.record('diet_break', 'diet_break', 'Diet Break (Erhalt)', sw, sb, 0);
+  }
+
+  /** Cut bis Bedingung, mit Diet Breaks nur auf Wunsch */
+  cut(role: 'cut' | 'mini_cut', until: () => boolean, maxWeek: number, wishes: Set<Wish>, pace?: () => number | undefined, aboveAlpert = false) {
+    const db = this.cfg.plan.dietBreak;
     while (this.week < maxWeek && !until()) {
-      if (this.weeksInDeficit >= this.cfg.dietBreak.afterWeeks) {
-        for (let i = 0; i < this.cfg.dietBreak.lengthWeeks && this.week < maxWeek; i++) this.step('diet_break');
+      if (wishes.has('diet_breaks') && this.weeksInDeficit >= db.afterWeeks) {
+        for (let i = 0; i < db.lengthWeeks && this.week < maxWeek; i++) this.maintain();
         continue;
       }
-      this.step(phase, ratePct);
+      this.cutStep(this.cutRate(wishes, pace?.(), aboveAlpert), role);
     }
   }
+}
 
-  /** Schnellster sicherer Cut: harter Cut max. X Wochen (wenn KFA es erlaubt), dann normal, bei niedrigem KFA leicht */
-  fastestCut(until: () => boolean, maxWeek: number) {
-    const cfg = this.cfg, sex = this.c.sex;
-    while (this.week < maxWeek && !until()) {
-      if (this.weeksInDeficit >= cfg.dietBreak.afterWeeks) {
-        for (let i = 0; i < cfg.dietBreak.lengthWeeks && this.week < maxWeek; i++) this.step('diet_break');
-        continue;
+// ---------------------------------------------------------------------------
+
+interface Strategy {
+  name: string;
+  kind: 'build' | 'cut' | 'recomp';
+  build?: { phase: 'lean_bulk' | 'bulk'; surplus: number };
+  prefix: 'none' | 'cut' | 'recomp';
+}
+
+interface Targets { muscle?: number; lossW?: number; lossBf?: number; gainW?: number }
+
+interface Ctx {
+  c: GoalClient; bf: number; realBf: boolean; cfg: EngineConfig; wishes: Set<Wish>;
+  t: Targets; maxWeek: number; horizon: boolean; paced: boolean;
+}
+
+const hasNumeric = (t: Targets) => t.muscle != null || t.lossW != null || t.lossBf != null || t.gainW != null;
+const hasLoss = (t: Targets) => t.lossW != null || t.lossBf != null;
+const lossDone = (s: Sim, t: Targets) => (t.lossW == null || s.weight <= t.lossW + 0.05) && (t.lossBf == null || s.bf <= t.lossBf + 0.05);
+const buildDone = (s: Sim, t: Targets) => (t.muscle == null || s.muscle >= t.muscle - 0.05) && (t.gainW == null || s.weight >= t.gainW - 0.05);
+const allDone = (s: Sim, t: Targets) => hasNumeric(t) && lossDone(s, t) && buildDone(s, t);
+/** Ziel im Sinne der Planung erreicht: im Zeitraum-Modus zählt, ob das Abnehm-Ziel unterwegs erreicht wurde */
+const reachedGoal = (s: Sim, x: Ctx) => x.horizon ? (!hasLoss(x.t) || s.lossHitWeek != null) : allDone(s, x.t);
+const finished = (s: Sim, x: Ctx) => !x.horizon && allDone(s, x.t);
+
+function corridor(st: Strategy, x: Ctx) {
+  const p = x.cfg.plan;
+  const k = st.build?.phase === 'bulk' ? p.corridor.bulk : x.wishes.has('immer_lean') ? p.corridor.leanStrict : p.corridor.lean;
+  return { ceiling: k.ceiling[x.c.sex], floor: k.floor[x.c.sex] };
+}
+
+function run(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false) {
+  const s = new Sim(x.c, x.bf, x.cfg, rate, x.realBf);
+  const { t, maxWeek, wishes } = x;
+  const { ceiling, floor } = corridor(st, x);
+  const wantsBuild = x.horizon || t.muscle != null || t.gainW != null;
+  // Tempo im Cut bei festem Zeitraum: nicht schneller als nötig (muskelschonender)
+  const pace = () => {
+    if (!x.paced) return undefined;
+    const left = maxWeek - s.week;
+    if (left <= 0) return undefined;
+    let need = 0;
+    if (t.lossW != null) need = Math.max(need, ((s.weight - t.lossW) / s.weight / left) * 100);
+    if (t.lossBf != null) {
+      // nötige Abnahme für den Ziel-KFA (Annahme: Grundanteil Magermasse am Verlust)
+      const l = x.cfg.plan.leanLossBase, tb = t.lossBf / 100;
+      const kg = Math.max(0, (s.fat - tb * s.weight) / (1 - l - tb));
+      need = Math.max(need, (kg / s.weight / left) * 100);
+    }
+    return need * 1.1 + 0.02;
+  };
+  let stall = 0;
+  if (hasLoss(t)) {
+    s.lossCheck = () => lossDone(s, t);
+    if (lossDone(s, t)) s.lossHitWeek = 0;
+  }
+
+  if (st.prefix === 'cut') s.cut('cut', () => (hasLoss(t) ? lossDone(s, t) : s.bf <= floor) || allDone(s, t), maxWeek, wishes, pace, aboveAlpert);
+  if (st.prefix === 'recomp') {
+    const until = Math.min(maxWeek, 26);
+    while (s.week < until && s.bf > ceiling && !finished(s, x)) s.recomp();
+  }
+
+  while (s.week < maxWeek && !finished(s, x)) {
+    if (st.kind === 'recomp') {
+      if (!x.horizon && (buildDone(s, t) && !lossDone(s, t) || s.week >= 104)) s.cut('cut', () => lossDone(s, t), maxWeek, wishes, pace, aboveAlpert);
+      else s.recomp();
+      if (!x.horizon && lossDone(s, t) && buildDone(s, t)) break;
+      continue;
+    }
+    if (st.kind === 'cut' || !wantsBuild || (buildDone(s, t) && !x.horizon)) {
+      // nur noch Abnehmen übrig
+      if (lossDone(s, t)) break;
+      s.cut('cut', () => lossDone(s, t), maxWeek, wishes, pace, aboveAlpert);
+      continue;
+    }
+    if (s.bf >= ceiling - 0.05) {
+      if (wishes.has('nie_diaeten')) {
+        while (s.week < maxWeek && s.bf > ceiling - 1 && !allDone(s, t)) s.recomp();
+      } else {
+        s.miniCuts++;
+        s.cut('mini_cut', () => s.bf <= floor, maxWeek, wishes, undefined, aboveAlpert);
       }
-      const hardOk = !this.c.noHardCut && this.hardWeeks < cfg.maxHardCutWeeks;
-      if (hardOk && this.bf >= cfg.hardCutHighRate.minBf[sex]) this.step('harter_cut', -cfg.hardCutHighRate.ratePctPerWeek);
-      else if (hardOk && this.bf >= cfg.hardCutMinBf[sex]) this.step('harter_cut', 1.0);
-      else if (this.bf >= cfg.hardCutMinBf[sex]) this.step('normaler_cut', 0.7);
-      else this.step('leichter_cut', 0.4);
+      continue;
     }
+    const before = s.muscle;
+    s.build(st.build!.phase, st.build!.surplus);
+    stall = s.muscle - before < 0.002 && t.gainW == null ? stall + 1 : 0;
+    if (stall > 8) break; // natürliches Limit
   }
+  annotate(s, x, ceiling, floor);
+  return s;
 }
 
-function bulkRate(phase: 'lean_bulk' | 'bulk', level: Experience, cfg: EngineConfig) {
-  return phaseConfig(phase, cfg).expectedRatePct![level];
+/** „Bis wann“ je Phase */
+function annotate(s: Sim, x: Ctx, ceiling: number, floor: number) {
+  const tl = s.timeline;
+  tl.forEach((seg, i) => {
+    seg.kcalDelta = Math.round(seg.kcalDelta / 10) * 10;
+    const next = tl[i + 1];
+    if (!next) seg.until = finished(s, x) ? 'Ziel erreicht' : x.horizon || !x.paced ? 'Ende des Zeitraums' : 'Termin';
+    else if (seg.role === 'aufbau' && (next.role === 'mini_cut' || next.role === 'rekomp')) seg.until = `bis KFA ca. ${fmt(ceiling)} %`;
+    else if (seg.role === 'mini_cut' && next.role !== 'mini_cut') seg.until = `zurück auf ca. ${fmt(floor)} % KFA`;
+    else if (next.role === 'diet_break') seg.until = `${x.cfg.plan.dietBreak.afterWeeks} Wochen Defizit, dann Pause`;
+    else if (seg.role === 'diet_break') seg.until = '1 Woche auf Erhalt';
+    else if (seg.role === next.role) seg.until = 'Tempo sinkt mit dem KFA';
+    else if (seg.role === 'cut' && next.role === 'aufbau') seg.until = hasLoss(x.t) ? 'Abnehm-Ziel erreicht' : `bis KFA ca. ${fmt(floor)} %`;
+    else if (seg.role === 'rekomp' && next.role === 'aufbau') seg.until = `bis KFA ca. ${fmt(ceiling)} %`;
+    else if (seg.role === 'aufbau' && next.role === 'cut') seg.until = 'Aufbau-Ziel erreicht, dann Fett runter';
+    else if (seg.role === 'rekomp' && next.role === 'cut') seg.until = 'Aufbau-Ziel erreicht, dann Fett runter';
+    else seg.until = '';
+  });
 }
 
-interface Strategy { name: string; prefix: 'keiner' | 'cut' | 'rekomp'; bulk: 'lean_bulk' | 'bulk'; rateOverride?: number }
-
-/**
- * Aufbau-Strategie simulieren: ggf. erst Cut/Rekomp (bei hohem KFA), dann Bulk-Blöcke bis zur KFA-Obergrenze,
- * dazwischen Mini-Cuts. Stoppt bei Ziel (stop) oder maxWeek oder am natürlichen Limit.
- */
-function runStrategy(c: GoalClient, bf: number, cfg: EngineConfig, st: Strategy, stop: (s: Sim) => boolean, maxWeek: number, rate: Rate = 'mid') {
-  const s = new Sim(c, bf, cfg, rate);
-  const reasons: string[] = [];
-  const sex = c.sex;
-  if (bf > cfg.cutFirstBf[sex] && st.prefix !== 'keiner') {
-    const target = cfg.cutFirstTargetBf[sex];
-    if (st.prefix === 'rekomp') {
-      const until = Math.min(maxWeek, cfg.maxRecompWeeks);
-      while (s.week < until && s.bf > target && !stop(s)) s.step('rekomp');
-      reasons.push(`KFA ${fmt(bf, 1)} % über ${cfg.cutFirstBf[sex]} %: erst Rekomposition (leichtes Defizit, Muskelaufbau bei sinkendem KFA)${s.bf > target ? ', danach Cut' : ''} bis ca. ${target} %.`);
-    } else {
-      reasons.push(`KFA ${fmt(bf, 1)} % über ${cfg.cutFirstBf[sex]} %: erst Cut auf ca. ${target} %. Danach geht mehr der Zunahme in Muskeln statt in Fett.`);
-    }
-    s.cut('normaler_cut', 0.7, () => s.bf <= target || stop(s), maxWeek);
-  }
-  let miniCuts = 0;
-  while (s.week < maxWeek && !stop(s)) {
-    const level = s.exp.level;
-    const r = st.rateOverride ?? bulkRate(st.bulk, level, cfg);
-    let n = 0;
-    while (n < 16 && s.week < maxWeek && s.bf < cfg.bulkCeilingBf[sex] - 0.05 && !stop(s)) {
-      if (s.possible(st.bulk) === 0 && !st.rateOverride) break; // natürliches Limit
-      s.step(st.bulk, r); n++;
-    }
-    if (s.week >= maxWeek || stop(s)) break;
-    if (s.bf >= cfg.bulkCeilingBf[sex] - 0.05) {
-      const end = Math.min(maxWeek, s.week + cfg.miniCutWeeks);
-      s.cut(c.noHardCut ? 'normaler_cut' : 'harter_cut', c.noHardCut ? 0.7 : 1.0, () => false, end);
-      miniCuts++;
-    } else if (n === 0) break; // Limit erreicht
-  }
-  if (miniCuts) reasons.push(`Sobald der KFA ca. ${cfg.bulkCeilingBf[sex]} % erreicht: ${cfg.miniCutWeeks} Wochen Mini-Cut (${miniCuts}×), dann weiter aufbauen.`);
-  return { s, reasons };
-}
-
-function candidateStrategies(c: GoalClient, bf: number, cfg: EngineConfig): Strategy[] {
-  const prefixes: Strategy['prefix'][] = bf > cfg.cutFirstBf[c.sex] ? ['cut', 'rekomp'] : ['keiner'];
+function candidates(x: Ctx): Strategy[] {
+  const { cfg, wishes, t } = x;
+  const p = cfg.plan;
+  const wantsBuild = x.horizon || t.muscle != null || t.gainW != null;
   const out: Strategy[] = [];
-  for (const prefix of prefixes) for (const bulk of ['lean_bulk', 'bulk'] as const) {
-    const pre = prefix === 'cut' ? 'Cut → ' : prefix === 'rekomp' ? 'Rekomp → ' : '';
-    out.push({ name: `${pre}${bulk === 'lean_bulk' ? 'Lean Bulk' : 'Bulk'} + Mini-Cuts`, prefix, bulk });
+  if (wantsBuild) {
+    const small = wishes.has('immer_lean') || wishes.has('wenig_appetit');
+    const lean = p.leanBulkSurplus.filter(v => !small || v <= p.smallSurplusMax);
+    const bulk = small ? [] : p.bulkSurplus;
+    const builds = [...lean.map(v => ({ phase: 'lean_bulk' as const, surplus: v })), ...bulk.map(v => ({ phase: 'bulk' as const, surplus: v }))];
+    // Zeitraum mit Abnehm-Ziel: immer zuerst abnehmen (sonst wäre der erste Mini-Cut nur ein versteckter Cut)
+    const prefixes: Strategy['prefix'][] = x.horizon && hasLoss(t) ? [] : ['none'];
+    if (hasLoss(t)) prefixes.push('cut');
+    if (x.bf > p.corridor.lean.ceiling[x.c.sex] && !wishes.has('nie_diaeten')) prefixes.push('recomp');
+    for (const prefix of prefixes) for (const b of builds) {
+      const pre = prefix === 'cut' ? 'Erst Cut → ' : prefix === 'recomp' ? 'Rekomp → ' : '';
+      out.push({ name: `${pre}${b.phase === 'lean_bulk' ? 'Lean Bulk' : 'Bulk'} +${b.surplus} kcal`, kind: 'build', build: b, prefix });
+    }
+    if (hasLoss(t) && (t.muscle != null || x.horizon)) out.push({ name: 'Rekomposition', kind: 'recomp', prefix: 'none' });
+  } else {
+    out.push({ name: wishes.has('muskelerhalt') ? 'Cut, muskelschonend' : 'Cut, schnellstes sinnvolles Tempo', kind: 'cut', prefix: 'none' });
   }
   return out;
 }
 
+function score(s: Sim, st: Strategy, x: Ctx) {
+  const p = x.cfg.plan;
+  const w = x.wishes;
+  const fw = w.has('tempo_vor_optik') ? p.fatWeight.tempo : w.has('immer_lean') ? p.fatWeight.lean : w.has('kraft') ? p.fatWeight.normal / 2 : p.fatWeight.normal;
+  const bulkPenalty = st.build?.phase === 'bulk' && !w.has('tempo_vor_optik') && !w.has('kraft') ? p.bulkPenaltyWeeks : 0;
+  const reached = reachedGoal(s, x);
+  // Ziel nicht erreicht: nach Fortschritt sortieren, immer hinter erreichten
+  const miss = reached ? 0 : 10000 - s.muscle * 100 - (x.t.lossW != null ? (x.c.weightKg - s.weight) * 10 : 0) - (x.t.lossBf != null ? (x.bf - s.bf) * 10 : 0);
+  // Zeitraum: Abnehm-Ziel früher erreicht ist besser
+  return miss + (x.horizon && hasLoss(x.t) ? (s.lossHitWeek ?? s.week) : s.week) + fw * s.fatGained - p.muscleWeight * s.muscle + bulkPenalty;
+}
+
+interface Run { st: Strategy; s: Sim; sc: number }
+interface Solved { best: Run; runs: Run[]; recommended: Run; overridden: boolean }
+
+function solve(x: Ctx, override?: string, aboveAlpert = false): Solved {
+  const runs = candidates(x).map(st => { const s = run(st, x, 'mid', aboveAlpert); return { st, s, sc: score(s, st, x) }; });
+  runs.sort((a, b) => a.sc - b.sc);
+  const recommended = runs[0];
+  const ov = override ? runs.find(r => r.st.name === override) : undefined;
+  return { best: ov ?? recommended, runs, recommended, overridden: !!ov && ov !== recommended };
+}
+
+// ---------------------------------------------------------------------------
+
 export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaultConfig): GoalPlan {
+  const p = cfg.plan;
   const warnings: string[] = [];
   let bf = c.bodyFatPct;
-  let bfEstimated = false;
+  const bfEstimated = bf == null;
   if (bf == null) {
     bf = deurenbergBf(c.sex, c.weightKg / (c.heightCm / 100) ** 2, c.age);
-    bfEstimated = true;
     warnings.push(`Kein KFA vorhanden: grob aus dem BMI geschätzt (${fmt(bf, 1)} %, Deurenberg 1991). Bei muskulösen Personen deutlich zu hoch. Für einen genauen Plan KFA messen.`);
   }
-  const startBf = bf;
+  const wishes = new Set(g.wishes ?? []);
+  const t: Targets = {};
+  if (g.muscle?.kg != null && g.muscle.kg > 0) t.muscle = g.muscle.kg;
+  if (g.gain?.kg != null && g.gain.kg > 0) t.gainW = c.weightKg + g.gain.kg;
+  if (g.loss) {
+    if (g.loss.kg != null && g.loss.kg > 0) t.lossW = c.weightKg - g.loss.kg;
+    else if (g.loss.bfPct != null && g.loss.bfPct > 0) t.lossBf = g.loss.bfPct;
+    else t.lossBf = Math.min(p.athleticBf[c.sex], bf);
+  }
+  if (t.lossBf != null && t.lossBf >= bf - 0.05) {
+    if (!g.muscle && !g.gain) warnings.push(`Ziel-KFA ${fmt(t.lossBf, 1)} % liegt nicht unter dem aktuellen KFA (${fmt(bf, 1)} %): kein Cut nötig.`);
+    t.lossBf = bf;
+  }
+  if (t.lossBf != null && t.lossBf < cfg.lowBf[c.sex]) warnings.push(`Ziel-KFA unter ${cfg.lowBf[c.sex]} %: nur kurzfristig (Wettkampf/Shooting) sinnvoll.`);
+
   const asap = g.weeks == null;
-  const weeks = asap ? cfg.maxPlanWeeks : Math.max(1, Math.round(g.weeks!));
-  const months = weeks / WEEKS_PER_MONTH;
-  const mo = (w: number) => fmt(w / WEEKS_PER_MONTH, w / WEEKS_PER_MONTH < 10 ? 1 : 0);
+  // Aufbau offen („so viel wie möglich“) → über einen Zeitraum planen (12 Monate oder die gewählte Zeit)
+  const openBuild = (g.muscle != null || g.gain != null) && t.muscle == null && t.gainW == null;
+  const horizon = !hasNumeric(t) || openBuild;
+  const maxWeek = asap ? (horizon ? p.horizonWeeks : p.maxWeeks) : Math.max(1, Math.round(g.weeks!));
+  const paced = !asap && !g.muscle && !g.gain;
+  const x: Ctx = { c, bf, realBf: !bfEstimated, cfg, wishes, t, maxWeek, horizon, paced };
+
+  let solved = solve(x, g.strategy);
+  let aboveAlpert = false;
+  // fester Zeitraum beim Abnehmen nicht erreichbar → prüfen, ob es mit mehr Tempo (über dem muskelschonenden Limit) ginge
+  if (!asap && !allDone(solved.best.s, t) && hasLoss(t)) {
+    const faster = solve(x, g.strategy, true);
+    if (allDone(faster.best.s, t)) { solved = faster; aboveAlpert = true; }
+  }
+  const { best, runs, recommended, overridden } = solved;
+  const s = best.s;
+  const reached = reachedGoal(s, x);
+
   const startExp = assessExperience({ trainingYears: c.trainingYears, sex: c.sex, heightCm: c.heightCm, ffmKg: bfEstimated ? undefined : c.weightKg * (1 - bf / 100) }, cfg);
-  const level = experienceLabel[startExp.level];
-  const finish = (s: Sim, ampel: Ampel, headline: string, reasons: string[], alternatives: string[], strategies?: StrategyResult[]): GoalPlan => ({
-    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, strategies,
-    timeline: s.timeline.map(t => ({ ...t, startWeight: round1(t.startWeight), endWeight: round1(t.endWeight), startBf: round1(t.startBf), endBf: round1(t.endBf) })),
-    series: s.series, totalWeeks: s.week,
-    end: { weightKg: round1(s.weight), bfPct: round1(s.bf), muscleKg: round1(s.muscle), fatChangeKg: round1(s.fatChange) },
-  });
-  const strategyRow = (name: string, s: Sim, reached: boolean, chosen: boolean): StrategyResult =>
-    ({ name, weeks: s.week, muscleKg: round1(s.muscle), endBfPct: round1(s.bf), fatChangeKg: round1(s.fatChange), reached, chosen });
+  const mo = (w: number) => fmt(w / WEEKS_PER_MONTH, w / WEEKS_PER_MONTH < 10 ? 1 : 0);
+  const months = maxWeek / WEEKS_PER_MONTH;
+  const signed = (v: number) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v), 1)}`;
 
-  // ---------------- Muskelaufbau ----------------
-  if (g.type === 'muskel') {
-    const amount = g.amountKg ?? 0;
-    const cands = candidateStrategies(c, bf, cfg);
-    const stop = (s: Sim) => s.muscle >= amount;
-    // je Strategie: Zeit bis zum Ziel (asap) bzw. Muskeln im Zeitraum
-    const runs = cands.map(st => ({ st, ...runStrategy(c, startBf, cfg, st, asap ? stop : () => false, weeks) }));
-    let best = runs[0];
-    for (const r of runs.slice(1)) {
-      if (asap) {
-        // Lean Bulk bevorzugt (Muskel-Prio): ein Bulk muss mehr als 4 Wochen schneller sein, um gewählt zu werden.
-        const eff = (x: typeof r) => x.s.week + (x.st.bulk === 'bulk' ? 4 : 0) + x.s.fatChange * 0.01;
-        const rr = r.s.muscle >= amount - 0.05, br = best.s.muscle >= amount - 0.05;
-        if ((rr && !br) || (rr && br && eff(r) < eff(best))) best = r;
-        if (!rr && !br && r.s.muscle > best.s.muscle + 0.2) best = r;
-      } else if (r.s.muscle > best.s.muscle + 0.2 || (Math.abs(r.s.muscle - best.s.muscle) <= 0.2 && r.s.fatChange < best.s.fatChange)) best = r;
-    }
-    const strategies = runs.map(r => strategyRow(r.st.name, r.s, r.s.muscle >= amount - 0.05, r === best));
-    const reasons = [startExp.why, `Gewählt: „${best.st.name}“ ${asap ? '(schnellster Weg zum Ziel; Lean Bulk bevorzugt, außer ein Bulk ist deutlich schneller)' : '(meiste Muskeln im Zeitraum, bei Gleichstand weniger Fett)'}.`, ...best.reasons];
-    if (best.st.bulk === 'bulk') reasons.push(startExp.level === 'anfaenger'
-      ? 'Bulk statt Lean Bulk, weil als Anfänger mit noch viel Potenzial ein größerer Überschuss spürbar mehr Muskelaufbau bringt (Iraki 2019). Etwas mehr Fett wird bewusst in Kauf genommen.'
-      : 'Bulk statt Lean Bulk, weil das Ziel so deutlich schneller erreicht wird. Mehr Überschuss bringt aber vor allem mehr Fett (Helms 2023), deshalb häufigere Mini-Cuts.');
-    else reasons.push('Lean Bulk, weil mehr Überschuss hier kaum mehr Muskeln, aber mehr Fett bringt (Helms 2023).');
+  // ---- Texte ----
+  const parts: string[] = [];
+  if (t.lossW != null) parts.push(`−${fmt(c.weightKg - t.lossW, 1)} kg`);
+  if (t.lossBf != null && t.lossBf < bf) parts.push(`${fmt(t.lossBf, 1)} % KFA`);
+  if (t.muscle != null) parts.push(`+${fmt(t.muscle, 1)} kg Muskeln`);
+  if (t.gainW != null) parts.push(`+${fmt(t.gainW - c.weightKg, 1)} kg Gewicht`);
+  const goalText = parts.join(' und ') || 'Ziel';
+  const extra: string[] = [];
+  if (g.muscle && t.muscle == null) extra.push(Math.abs(s.muscle) < 0.1 ? 'Muskeln bleiben erhalten' : `dabei ca. ${signed(s.muscle)} kg Muskeln`);
+  if (g.gain && t.gainW == null && t.muscle != null) extra.push(`Gewicht ${signed(s.weight - c.weightKg)} kg`);
 
-    if (asap) {
-      const reached = best.s.muscle >= amount - 0.05;
-      const potential = best.s.exp.potential;
-      if (!reached) {
-        warnings.push(`Natürliches Limit: Mit dem aktuellen Modell sind ca. ${fmt(best.s.muscle, 1)} kg Muskeln erreichbar (Potenzial ${potential != null ? fmt(Math.min(1, potential) * 100) + ' %' : 'ausgeschöpft'}).`);
-      }
-      const lo = runStrategy(c, startBf, cfg, best.st, stop, cfg.maxPlanWeeks, 'max');
-      const hi = runStrategy(c, startBf, cfg, best.st, stop, cfg.maxPlanWeeks, 'min');
-      const headline = reached
-        ? `${fmt(amount, 1)} kg Muskeln: ca. ${mo(best.s.week)} Monate (${mo(lo.s.week)}–${mo(hi.s.week)} Monate je nach Veranlagung).`
-        : `${fmt(amount, 1)} kg Muskeln sind natürlich vermutlich nicht erreichbar.`;
-      return finish(best.s, reached ? 'gruen' : 'rot', headline, reasons,
-        [`Bei sehr guter Veranlagung ca. ${mo(lo.s.week)} Monate, bei schwächerer ca. ${mo(hi.s.week)} Monate.`], strategies);
-    }
-    const lo = runStrategy(c, startBf, cfg, best.st, () => false, weeks, 'min');
-    const hi = runStrategy(c, startBf, cfg, best.st, () => false, weeks, 'max');
-    const ampel: Ampel = amount <= lo.s.muscle ? 'gruen' : amount <= hi.s.muscle ? 'gelb' : 'rot';
-    const need = runStrategy(c, startBf, cfg, best.st, stop, cfg.maxPlanWeeks);
-    reasons.unshift(`${level}: realistisch ca. ${fmt(lo.s.muscle, 1)}–${fmt(hi.s.muscle, 1)} kg Muskeln in ${fmt(months, 1)} Monaten (Aragon-Modell${c.sex === 'f' ? `, Frauen × ${cfg.femaleMuscleFactor}` : ''}; die Rate sinkt, je näher das natürliche Limit kommt).`);
-    const headline = ampel === 'gruen' ? `${fmt(amount, 1)} kg Muskeln in ${fmt(months, 1)} Monaten: realistisch.`
-      : ampel === 'gelb' ? `${fmt(amount, 1)} kg Muskeln in ${fmt(months, 1)} Monaten: ambitioniert, nur bei sehr guten Bedingungen.`
-        : `${fmt(amount, 1)} kg Muskeln in ${fmt(months, 1)} Monaten: unrealistisch.`;
-    const alternatives = [
-      `In ${fmt(months, 1)} Monaten realistisch: ca. ${fmt(best.s.muscle, 1)} kg Muskeln (Gewichtsänderung gesamt ${best.s.weight >= c.weightKg ? '+' : ''}${fmt(best.s.weight - c.weightKg, 1)} kg).`,
-      need.s.muscle >= amount - 0.05 ? `Für ${fmt(amount, 1)} kg Muskeln braucht es ca. ${mo(need.s.week)} Monate.` : `${fmt(amount, 1)} kg Muskeln sind natürlich vermutlich nicht erreichbar (max. ca. ${fmt(need.s.muscle, 1)} kg).`,
-    ];
-    return finish(best.s, ampel, headline, reasons, alternatives, strategies);
-  }
+  let ampel: Ampel = 'gruen';
+  let headline: string;
+  const alternatives: string[] = [];
 
-  // ---------------- Gewichtszunahme ----------------
-  if (g.type === 'gewicht_zu') {
-    const amount = g.amountKg ?? 0;
-    const goalW = c.weightKg + amount;
-    if (asap) {
-      const cands = candidateStrategies(c, bf, cfg);
-      const runs = cands.map(st => ({ st, ...runStrategy(c, startBf, cfg, st, s => s.weight >= goalW, cfg.maxPlanWeeks) }));
-      let best = runs[0];
-      for (const r of runs.slice(1)) if (r.s.week < best.s.week - 4 || (Math.abs(r.s.week - best.s.week) <= 4 && r.s.fatChange < best.s.fatChange)) best = r;
-      const strategies = runs.map(r => strategyRow(r.st.name, r.s, r.s.weight >= goalW - 0.05, r === best));
-      return finish(best.s, 'gruen', `+${fmt(amount, 1)} kg: ca. ${mo(best.s.week)} Monate auf dem schnellsten sauberen Weg.`,
-        [startExp.why, `Gewählt: „${best.st.name}“.`, `Davon voraussichtlich ca. ${fmt(best.s.muscle, 1)} kg Muskeln.`, ...best.reasons], [], strategies);
-    }
-    const reqRate = (amount / c.weightKg / weeks) * 100;
-    const st: Strategy = { name: 'Aufbau', prefix: 'cut', bulk: reqRate > bulkRate('lean_bulk', startExp.level, cfg) ? 'bulk' : 'lean_bulk', rateOverride: Math.max(reqRate, 0.05) };
-    const sim = runStrategy(c, startBf, cfg, st, () => false, weeks);
-    const gainKg = sim.s.weight - c.weightKg;
-    const fatShare = gainKg > 0 ? sim.s.fatChange / gainKg : 0;
-    const ampel: Ampel = reqRate > 0.75 || fatShare > 0.7 ? 'rot' : fatShare > 0.5 || reqRate > 0.5 ? 'gelb' : 'gruen';
-    const reasons = [
-      `Nötig: ${fmt(reqRate, 2)} % KG/Woche (${fmt((reqRate / 100) * c.weightKg, 2)} kg).`,
-      `Davon voraussichtlich ca. ${fmt(sim.s.muscle, 1)} kg Muskel und ${fmt(gainKg - sim.s.muscle, 1)} kg Fett/Sonstiges (${fmt(fatShare * 100)} % Fettanteil).`,
-      ...sim.reasons,
-    ];
-    if (sim.reasons.some(r => r.includes('erst Cut'))) warnings.push('Wegen des vorgeschalteten Cuts wird das Zielgewicht im Zeitraum evtl. nicht erreicht, ist aber die gesündere Reihenfolge.');
-    const lean = runStrategy(c, startBf, cfg, { name: 'Lean', prefix: 'cut', bulk: 'lean_bulk' }, () => false, weeks);
-    return finish(sim.s, ampel,
-      ampel === 'gruen' ? 'Gewichtsziel realistisch mit gutem Muskelanteil.' : ampel === 'gelb' ? 'Gewichtsziel machbar, aber mit erhöhtem Fettanteil.' : 'Gewichtsziel nur mit viel Fettzunahme erreichbar.',
-      reasons,
-      [`Mit Lean Bulk realistisch: ca. ${lean.s.weight >= c.weightKg ? '+' : ''}${fmt(lean.s.weight - c.weightKg, 1)} kg Gewicht, davon ca. ${fmt(lean.s.muscle, 1)} kg Muskeln.`]);
-  }
+  // Spanne je nach Veranlagung (nur wenn Muskeln eine Rolle spielen)
+  const muscleRelevant = g.muscle != null || g.gain != null;
+  const lo = muscleRelevant ? run(best.st, x, 'max', aboveAlpert) : undefined;
+  const hi = muscleRelevant ? run(best.st, x, 'min', aboveAlpert) : undefined;
 
-  // ---------------- Abnehmen / Ziel-KFA ----------------
-  const reasons: string[] = [];
-  let targetKg: number;
-  if (g.type === 'kfa') {
-    const t = g.targetBfPct ?? bf;
-    if (t >= bf) {
-      const s = new Sim(c, bf, cfg);
-      for (let i = 0; i < Math.min(weeks, 4); i++) s.step('erhalt');
-      return finish(s, 'gruen', `Ziel-KFA ${fmt(t, 1)} % liegt nicht unter dem aktuellen KFA (${fmt(bf, 1)} %): kein Cut nötig.`, [], []);
+  if (horizon) {
+    headline = `In ${mo(maxWeek)} Monaten realistisch: ca. ${signed(s.muscle)} kg Muskeln, Gewicht ${signed(s.weight - c.weightKg)} kg, KFA ${fmt(bf, 1)} → ${fmt(s.bf, 1)} %.`;
+    if (hasLoss(t)) {
+      if (s.lossHitWeek != null) headline += ` ${goalText} nach ca. ${mo(s.lossHitWeek)} Monaten erreicht.`;
+      else { ampel = 'rot'; headline += ` ${goalText} wird im Zeitraum nicht erreicht.`; }
     }
-    if (t < cfg.lowBf[c.sex]) warnings.push(`Ziel-KFA unter ${cfg.lowBf[c.sex]} %: nur kurzfristig (Wettkampf/Shooting) sinnvoll.`);
-    const l = cfg.leanLossFraction, F = (c.weightKg * bf) / 100, W = c.weightKg;
-    targetKg = (F - (t / 100) * W) / ((1 - l) - t / 100);
-    reasons.push(`Für ${fmt(t, 1)} % KFA sind ca. ${fmt(targetKg, 1)} kg Abnahme nötig (Annahme: ${fmt(l * 100)} % des Verlusts aus Magermasse).`);
+    if (lo && hi) alternatives.push(`Je nach Veranlagung ca. ${fmt(hi.muscle, 1)}–${fmt(lo.muscle, 1)} kg Muskeln.`);
+  } else if (asap) {
+    if (reached) {
+      headline = `${goalText}: ca. ${mo(s.week)} Monate${extra.length ? `, ${extra.join(', ')}` : ''}.`;
+      if (lo && hi && t.muscle != null && allDone(lo, t) && allDone(hi, t)) alternatives.push(`Je nach Veranlagung ca. ${mo(lo.week)}–${mo(hi.week)} Monate.`);
+    } else {
+      ampel = 'rot';
+      headline = `${goalText}: natürlich vermutlich nicht erreichbar (max. ca. ${fmt(s.muscle, 1)} kg Muskeln).`;
+      warnings.push(`Natürliches Limit: Mit dem Modell sind ca. ${fmt(s.muscle, 1)} kg Muskeln erreichbar.`);
+    }
   } else {
-    targetKg = g.amountKg ?? 0;
+    if (reached) {
+      ampel = aboveAlpert ? 'gelb' : 'gruen';
+      const early = s.week < maxWeek - 1 ? ` (Ziel nach ca. ${mo(s.week)} Monaten erreicht)` : '';
+      headline = aboveAlpert
+        ? `${goalText} in ${fmt(months, 1)} Monaten: machbar, aber nur schneller als muskelschonend${extra.length ? `, ${extra.join(', ')}` : ''}.`
+        : `${goalText} in ${fmt(months, 1)} Monaten: realistisch${early}${extra.length ? `, ${extra.join(', ')}` : ''}.`;
+      if (aboveAlpert) warnings.push('Das Tempo liegt über dem muskelschonenden Limit (Alpert-Regel): mehr Muskelverlust wahrscheinlich. Protein hoch halten, Training schwer halten.');
+    } else if (lo && allDone(lo, t)) {
+      ampel = 'gelb';
+      headline = `${goalText} in ${fmt(months, 1)} Monaten: ambitioniert, nur mit sehr guter Veranlagung.`;
+    } else {
+      ampel = 'rot';
+      headline = `${goalText} in ${fmt(months, 1)} Monaten: unrealistisch.`;
+    }
+    if (ampel !== 'gruen') {
+      const free = solve({ ...x, maxWeek: p.maxWeeks, paced: false });
+      if (allDone(free.best.s, t)) alternatives.push(`Ohne Zeitvorgabe braucht das Ziel ca. ${mo(free.best.s.week)} Monate.`);
+      const got: string[] = [];
+      if (g.muscle) got.push(`${fmt(s.muscle, 1)} kg Muskeln`);
+      if (g.loss || g.gain) got.push(`Gewicht ${signed(s.weight - c.weightKg)} kg, KFA ${fmt(s.bf, 1)} %`);
+      alternatives.push(`In ${fmt(months, 1)} Monaten realistisch: ${got.join(', ')}.`);
+    }
   }
-  const goalW = c.weightKg - targetKg;
-  const reachedGoal = (s: Sim) => (g.type === 'kfa' ? s.bf <= g.targetBfPct! + 0.05 : s.weight <= goalW + 0.05);
-  const what = g.type === 'kfa' ? `${fmt(g.targetBfPct!, 1)} % KFA` : `−${fmt(targetKg, 1)} kg`;
 
-  if (asap) {
-    const fast = new Sim(c, bf, cfg);
-    fast.fastestCut(() => reachedGoal(fast), cfg.maxPlanWeeks);
-    const normal = new Sim(c, bf, cfg);
-    normal.cut('normaler_cut', 0.7, () => reachedGoal(normal), cfg.maxPlanWeeks);
-    if (fast.bf < cfg.lowBf[c.sex]) warnings.push(`End-KFA ca. ${fmt(fast.bf, 1)} %: unter ${cfg.lowBf[c.sex]} %.`);
-    reasons.push(
-      c.noHardCut ? 'Ohne harten Cut (Sicherheitsangabe im Profil).' : `Schnellster sicherer Weg: harter Cut höchstens ${cfg.maxHardCutWeeks} Wochen und nur bei ausreichendem KFA, danach normaler Cut, bei niedrigem KFA leichter Cut.`,
-      `Diet Break: nach ${cfg.dietBreak.afterWeeks} Wochen Defizit ${cfg.dietBreak.lengthWeeks} Woche Erhalt.`,
-    );
-    const strategies = [strategyRow('Schnellster sicherer Weg', fast, true, true), strategyRow('Normaler Cut durchgehend', normal, true, false)];
-    return finish(fast, fast.bf < cfg.lowBf[c.sex] ? 'gelb' : 'gruen', `${what}: ca. ${mo(fast.week)} Monate auf dem schnellsten sicheren Weg.`, reasons,
-      [`Entspannter mit normalem Cut: ca. ${mo(normal.week)} Monate.`], strategies);
+  const reasons: string[] = [startExp.why];
+  reasons.push(overridden
+    ? `Vom Coach gewählt: „${best.st.name}“ (Empfehlung wäre „${recommended.st.name}“).`
+    : runs.length > 1
+      ? `Empfohlen: „${best.st.name}“. Verglichen mit ${runs.length - 1} anderen Wegen ${horizon ? 'bringt dieser im Zeitraum am meisten Muskeln bei wenig Fett' : 'ist das der schnellste zum Ziel bei möglichst viel Muskeln und wenig Fett'}.`
+      : `Weg: „${best.st.name}“.`);
+  if (best.st.build) {
+    const { ceiling, floor } = corridor(best.st, x);
+    const share = surplusShare(best.st.build.surplus, startExp.level, cfg);
+    reasons.push(`${best.st.build.phase === 'lean_bulk' ? 'Lean Bulk' : 'Bulk'} mit +${best.st.build.surplus} kcal: bringt ca. ${fmt(share * 100)} % des maximal möglichen Muskelaufbaus (${experienceLabel[startExp.level]}). Mehr Überschuss würde vor allem Fett bringen (Helms 2023).`);
+    if (wishes.has('nie_diaeten')) reasons.push(`KFA-Korridor bis ca. ${fmt(ceiling)} %: an der Obergrenze Rekomposition statt Mini-Cut (Wunsch „möglichst nie diäten“).`);
+    else reasons.push(`KFA bleibt im Korridor ca. ${fmt(floor)}–${fmt(ceiling)} %: bei ${fmt(ceiling)} % Mini-Cut zurück auf ca. ${fmt(floor)} %${s.miniCuts ? ` (${s.miniCuts}× im Plan)` : ''}.`);
+  }
+  if (s.timeline.some(seg => seg.role === 'cut' || seg.role === 'mini_cut')) {
+    const guarded = c.noHardCut || c.age < 18;
+    const r0 = guarded ? Math.min(alpertRatePct(c.weightKg, bf, cfg), p.guardedCutRatePct) : bestCutRatePct(c.sex, c.weightKg, bf, cfg);
+    reasons.push('Muskelerhalt ist im Cut immer Ziel: Tempo nach Fettmasse begrenzt, Protein hoch (2,4–2,8 g/kg fettfreie Masse), Krafttraining schwer weiterführen.');
+    reasons.push(`Cut-Tempo nach Fettmasse: Je mehr Fett, desto schneller geht es ohne Muskelverlust (Alpert 2005), höchstens ${fmt(cutRateCap(c.sex, bf, cfg), 2)} % KG/Woche bei diesem KFA (Helms 2014; schneller nur bei viel Körperfett). Start bei ca. ${fmt(r0, 2)} % KG/Woche, das Tempo sinkt mit dem KFA.`);
+    if (guarded) reasons.push(`Tempo höchstens ${fmt(p.guardedCutRatePct, 1)} % KG/Woche (Angabe im Profil: Essstörung, Schwangerschaft/Stillzeit oder unter 18).`);
+  }
+  const ws = [...wishes].map(w => WISHES.find(v => v.id === w)?.label).filter(Boolean);
+  if (ws.length) reasons.push(`Berücksichtigte Wünsche: ${ws.join(', ')}.`);
+
+  // Was die Wünsche kosten
+  let wishCost: string | undefined;
+  if (wishes.size && !overridden) {
+    const plain = solve({ ...x, wishes: new Set() }).best.s;
+    const dw = s.week - plain.week, df = s.fatGained - plain.fatGained, dm = s.muscle - plain.muscle;
+    const bits: string[] = [];
+    if (!horizon && Math.abs(dw) >= 2) bits.push(`${dw > 0 ? '+' : '−'}${fmt(Math.abs(dw))} Wochen`);
+    if (Math.abs(dm) >= 0.3) bits.push(`${signed(dm)} kg Muskeln`);
+    if (Math.abs(df) >= 0.5) bits.push(`${signed(df)} kg Fettzunahme`);
+    wishCost = bits.length ? `Die Wünsche bewirken: ${bits.join(', ')} (gegenüber dem Weg ohne Wünsche).` : 'Die Wünsche kosten hier praktisch nichts.';
   }
 
-  const s = new Sim(c, bf, cfg);
-  const effectiveWeeks = weeks * cfg.dietBreak.afterWeeks / (cfg.dietBreak.afterWeeks + cfg.dietBreak.lengthWeeks);
-  const reqRate = (targetKg / c.weightKg / effectiveWeeks) * 100;
-  const highBf = bf >= cfg.hardCutHighRate.minBf[c.sex];
-  const maxRate = highBf ? -cfg.hardCutHighRate.ratePctPerWeek : 1.0;
-  const phase: PhaseId = reqRate <= 0.5 ? 'leichter_cut' : reqRate <= 0.75 ? 'normaler_cut' : 'harter_cut';
-  const rate = Math.min(Math.max(reqRate, 0.3), maxRate);
-  s.cut(phase, rate, () => reachedGoal(s), weeks);
-  while (s.week < weeks) s.step('erhalt');
-  let ampel: Ampel = reqRate <= 0.75 ? 'gruen' : reqRate <= maxRate ? 'gelb' : 'rot';
-  if (phase === 'harter_cut' && s.hardWeeks > cfg.maxHardCutWeeks) {
-    ampel = 'rot';
-    warnings.push(`Nur mit hartem Cut über ${s.hardWeeks} Wochen machbar (empfohlen max. ${cfg.maxHardCutWeeks}).`);
-  }
-  if (c.noHardCut && phase === 'harter_cut') { ampel = 'rot'; warnings.push('Harter Cut laut Profil nicht empfohlen.'); }
-  if (s.bf < cfg.lowBf[c.sex]) { ampel = 'rot'; warnings.push(`End-KFA ca. ${fmt(s.bf, 1)} %: unter ${cfg.lowBf[c.sex]} %.`); }
-  reasons.push(`Nötig: ${fmt(reqRate, 2)} % KG/Woche (inkl. Diet Breaks alle ${cfg.dietBreak.afterWeeks} Wochen) → ${phaseConfig(phase, cfg).label}.`);
-  if (reqRate > maxRate) reasons.push(`Maximal sinnvoll sind ca. ${fmt(maxRate, 2)} % KG/Woche.`);
-  const normal = new Sim(c, bf, cfg);
-  normal.cut('normaler_cut', 0.7, () => false, weeks);
-  const need = new Sim(c, bf, cfg);
-  need.cut('normaler_cut', 0.7, () => reachedGoal(need), cfg.maxPlanWeeks);
-  const fast = new Sim(c, bf, cfg);
-  fast.fastestCut(() => reachedGoal(fast), cfg.maxPlanWeeks);
-  const alternatives = [
-    `Mit normalem Cut (0,7 %/Woche) in ${fmt(months, 1)} Monaten realistisch: ca. ${fmt(c.weightKg - normal.weight, 1)} kg.`,
-    `Mit normalem Cut braucht das Ziel ca. ${mo(need.week)} Monate, auf dem schnellsten sicheren Weg ca. ${mo(fast.week)} Monate (jeweils inkl. Diet Breaks).`,
-  ];
-  const headline = ampel === 'gruen' ? `${what} in ${fmt(months, 1)} Monaten: realistisch.`
-    : ampel === 'gelb' ? `${what} in ${fmt(months, 1)} Monaten: ambitioniert (harter Cut nötig).`
-      : `${what} in ${fmt(months, 1)} Monaten: unrealistisch bzw. nicht empfehlenswert.`;
-  return finish(s, ampel, headline, reasons, alternatives);
+  if (s.bf < cfg.lowBf[c.sex]) warnings.push(`End-KFA ca. ${fmt(s.bf, 1)} %: unter ${cfg.lowBf[c.sex]} %, nur kurzfristig halten.`);
+
+  const strategies: StrategyResult[] = runs.map(r => ({
+    name: r.st.name, weeks: r.s.week, muscleKg: round1(r.s.muscle), endBfPct: round1(r.s.bf), fatChangeKg: round1(r.s.fatChange),
+    fatGainedKg: round1(r.s.fatGained), maxBfPct: round1(r.s.maxBf), reached: reachedGoal(r.s, x),
+    chosen: r === best, recommended: r === recommended,
+  }));
+
+  return {
+    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, horizon, strategies, wishCost,
+    chosen: best.st.name, overridden,
+    timeline: s.timeline.map(seg => ({ ...seg, startWeight: round1(seg.startWeight), endWeight: round1(seg.endWeight), startBf: round1(seg.startBf), endBf: round1(seg.endBf) })),
+    series: s.series, totalWeeks: s.week,
+    end: { weightKg: round1(s.weight), bfPct: round1(s.bf), muscleKg: round1(s.muscle), fatChangeKg: round1(s.fatChange), fatGainedKg: round1(s.fatGained), maxBfPct: round1(s.maxBf) },
+  };
 }
 
 /** Wochen zwischen zwei Daten (für Event-Ziele) */

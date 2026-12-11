@@ -8,8 +8,9 @@ import { Button, Card, Field, NumInput, Row, TextInput, Warnings, Why, cx, kcal,
 import type { TabProps } from './shared';
 
 export default function ResultTab({ client, full, phases, cfg }: TabProps) {
-  const { result: r, cur, adaptive, activePhase, suggestion, goal } = full;
+  const { result: r, cur, adaptive, activePhase, suggestion, goal, goalNutrition } = full;
   const [open, setOpen] = useState<PhaseId | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [showBmr, setShowBmr] = useState(false);
   const p = client.profile;
   const [editTdee, setEditTdee] = useState(false);
@@ -38,6 +39,25 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
     await savePhase(rec);
   };
 
+  const planSeg = goal?.timeline[0];
+  const planNut = goalNutrition[0];
+  const planRunning = !!(planSeg && planNut && activePhase && activePhase.phase === planNut.phaseId && Math.abs(activePhase.kcal - planNut.kcal) <= 50);
+  const startPlanPhase = async () => {
+    if (!planSeg || !planNut) return;
+    if (!window.confirm(`„${planSeg.label}“ mit ${kcal(planNut.kcal)} kcal starten?${activePhase ? ` Die laufende Phase „${phaseConfig(activePhase.phase, cfg).label}“ wird beendet.` : ''}`)) return;
+    const today = todayIso();
+    if (activePhase) await savePhase({ ...activePhase, endDate: today, endWeightKg: cur.weightKg, endBfPct: cur.bodyFatPct });
+    const m = planNut.macros;
+    const rec: PhaseRecord = {
+      id: newId(), clientId: client.id, phase: planNut.phaseId, startDate: today, updatedAt: 0,
+      startWeightKg: cur.weightKg, startBfPct: cur.bodyFatPct,
+      kcal: planNut.kcal, proteinG: Math.round(m.protein.value), fatG: Math.round(m.fat.value),
+      carbsG: 0, targetRatePct: planSeg.ratePct, adjustments: [],
+    };
+    rec.carbsG = Math.max(0, Math.round((rec.kcal - rec.proteinG * 4 - rec.fatG * 9) / 4));
+    await savePhase(rec);
+  };
+
   return (
     <div className="space-y-4">
       {suggestion && suggestion.kcalChange !== 0 && (
@@ -46,7 +66,34 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           <span className="shrink-0 text-sm font-semibold text-amber-800">Ansehen →</span>
         </Link>
       )}
-      {goal && <GoalHero plan={goal} goal={client.goal} action={<Link to={`/klient/${client.id}/ziel`} className="text-sm font-medium text-brand-700">Ziel-Planer →</Link>} />}
+      {goal && planSeg && planNut && (
+        <Card className="ring-2 ring-brand-600">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-xs font-medium uppercase tracking-wide text-brand-700">Das empfiehlt der Plan jetzt</div>
+              <div className="mt-0.5 text-lg font-semibold">{planSeg.label}</div>
+              <div className="text-xs text-slate-500">
+                {planSeg.weeks} Wochen · {planSeg.ratePct === 0 ? 'Gewicht halten' : `${planSeg.ratePct > 0 ? '+' : ''}${planSeg.ratePct.toLocaleString('de-DE', { maximumFractionDigits: 2 })} %/Woche`} · {n1(planSeg.startWeight)} → {n1(planSeg.endWeight)} kg
+              </div>
+            </div>
+            {planRunning && <span className="rounded-full bg-brand-600 px-2 py-0.5 text-xs font-medium text-on-brand">läuft</span>}
+          </div>
+          <div className="tabular mt-3 text-3xl font-bold">{kcal(planNut.kcal)}<span className="ml-1 text-base font-normal text-slate-500">kcal</span></div>
+          <div className="tabular mt-2 grid grid-cols-3 gap-1 text-center text-sm">
+            <div className="rounded-lg bg-rose-50 py-1"><div className="font-semibold">{n0(planNut.macros.protein.value)} g</div><div className="text-xs text-slate-500">Protein</div></div>
+            <div className="rounded-lg bg-amber-50 py-1"><div className="font-semibold">{n0(planNut.macros.fat.value)} g</div><div className="text-xs text-slate-500">Fett</div></div>
+            <div className="rounded-lg bg-sky-50 py-1"><div className="font-semibold">{n0(planNut.macros.carbs.value)} g</div><div className="text-xs text-slate-500">KH</div></div>
+          </div>
+          {planSeg.until && <p className="mt-2 text-sm text-slate-600">↳ {planSeg.until}</p>}
+          <p className="mt-1 text-xs text-slate-500">{planNut.why}</p>
+          {!planRunning && activePhase && <p className="mt-2 text-sm text-amber-800">Aktuell läuft „{phaseConfig(activePhase.phase, cfg).label}“ mit {kcal(activePhase.kcal)} kcal. Laut Plan jetzt: {planSeg.label}.</p>}
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            {!planRunning && <Button onClick={startPlanPhase}>{activePhase ? 'Phase wechseln' : 'Diese Phase starten'}</Button>}
+            <Link to={`/klient/${client.id}/ziel`} className="text-sm font-medium text-brand-700">Ganzer Fahrplan →</Link>
+          </div>
+        </Card>
+      )}
+      {goal && <GoalHero plan={goal} goal={client.goal} showCost={false} action={<Link to={`/klient/${client.id}/ziel`} className="text-sm font-medium text-brand-700">Ziel-Planer →</Link>} />}
       <Warnings items={r.warnings} />
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -88,10 +135,12 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
       </div>
 
       <div className="flex items-end justify-between">
-        <h2 className="text-lg font-semibold">Phasen</h2>
-        <span className="text-xs text-slate-500">Tippen für Details · kcal auf 10 gerundet</span>
+        <h2 className="text-lg font-semibold">{goal ? 'Alle Phasen (manuell)' : 'Phasen'}</h2>
+        {goal && !showAll
+          ? <button className="text-sm font-medium text-brand-700" onClick={() => setShowAll(true)}>Anzeigen</button>
+          : <span className="text-xs text-slate-500">Tippen für Details · kcal auf 10 gerundet</span>}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {(!goal || showAll) && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {ALL_PHASES.map(id => {
           const pr = r.phases[id];
           const m = pr.macros;
@@ -156,7 +205,7 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
             </div>
           );
         })}
-      </div>
+      </div>}
       {phases.length === 0 && <p className="text-sm text-slate-500">Tipp: Phase-Karte antippen und „Diese Phase starten“. Dann laufen Check-ins, Soll/Ist-Vergleich und Anpassungsvorschläge gegen diese Phase.</p>}
     </div>
   );

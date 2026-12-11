@@ -104,3 +104,6 @@ input[type="date"] { min-height: 2.75rem; }
   #print-area, #print-area * { visibility: visible; }
   #print-area { position: absolute; left: 0; top: 0; width: 100%; }
 }
+
+/* Farbflächen (z. B. Zeitstrahl) auch im Druck zeigen */
+.light-scope, .light-scope * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { db, newId, now, saveClient, todayIso } from '../data/db';
 import type { ClientProfile, ClientRecord, GoalSettings } from '../data/types';
 import { navyBodyFat, navyMeasureGuide, fatFreeMass, ageAt, type CardioType, type BfMethod } from '../lib/engine';
+import { GoalEditor } from './client/GoalEditor';
+import { normalizeGoal } from '../data/compute';
 import { Button, Card, Field, NumInput, Segmented, Select, TextArea, TextInput, Toggle, cx, n1 } from '../ui/kit';
 
 const STEPS = ['Basis', 'Körper', 'Aktivität', 'Training', 'Lifestyle', 'Gesundheit', 'Ziel'];
@@ -244,7 +246,7 @@ export default function ClientForm() {
             </div>
           </>}
 
-          {step === 6 && <GoalEditor goal={goal} onChange={setGoal} sex={p.sex} />}
+          {step === 6 && <GoalEditor goal={goal ? normalizeGoal(goal) : undefined} onChange={setGoal} sex={p.sex} />}
         </div>
         {error && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       </Card>
@@ -260,35 +262,3 @@ export default function ClientForm() {
   );
 }
 
-export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onChange: (g?: GoalSettings) => void; sex?: 'm' | 'f' }) {
-  const g = goal;
-  const up = (patch: Partial<GoalSettings>) => onChange({ type: 'gewicht_ab', mode: 'monate', months: 6, ...g, ...patch } as GoalSettings);
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-slate-500">Optional. Der Ziel-Planer prüft, ob das Ziel realistisch ist, und schlägt eine Phasenabfolge vor.{sex ? '' : ''}</p>
-      <Field label="Ziel">
-        <Segmented value={g?.type} onChange={v => up({ type: v })} options={[
-          { value: 'gewicht_ab', label: 'Abnehmen' }, { value: 'kfa', label: 'Ziel-KFA' },
-          { value: 'muskel', label: 'Muskeln aufbauen' }, { value: 'gewicht_zu', label: 'Zunehmen' },
-        ]} />
-      </Field>
-      {g && <>
-        {g.type === 'kfa'
-          ? <Field label="Ziel-KFA"><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v })} unit="%" /></Field>
-          : <Field label={g.type === 'muskel' ? 'Muskelzuwachs' : g.type === 'gewicht_zu' ? 'Gewichtszunahme' : 'Gewichtsabnahme'}><NumInput value={g.amountKg} onChange={v => up({ amountKg: v })} unit="kg" /></Field>}
-        <Field label="Zeitraum">
-          <Segmented value={g.mode} onChange={v => up({ mode: v })} options={[{ value: 'asap', label: 'So schnell wie möglich' }, { value: 'monate', label: 'In X Monaten' }, { value: 'datum', label: 'Bis Datum (Event)' }]} />
-        </Field>
-        {g.mode === 'asap'
-          ? <p className="text-sm text-slate-500">Die App sucht den schnellsten sinnvollen Weg (Muskel-Prio: so wenig Fett wie möglich) und berechnet die Dauer.</p>
-          : g.mode === 'monate'
-          ? <Field label="Monate"><NumInput value={g.months} onChange={v => up({ months: v })} unit="Monate" /></Field>
-          : <Grid>
-            <Field label="Datum"><TextInput type="date" value={g.eventDate} onChange={v => up({ eventDate: v })} /></Field>
-            <Field label="Anlass"><TextInput value={g.eventName} onChange={v => up({ eventName: v })} placeholder="z. B. Urlaub, Shooting" /></Field>
-          </Grid>}
-        <Button variant="ghost" small onClick={() => onChange(undefined)}>Ziel entfernen</Button>
-      </>}
-    </div>
-  );
-}

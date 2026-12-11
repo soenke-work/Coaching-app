@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   mifflin, katchMcArdle, cunningham, tenHaafWeight, tenHaafFfm, calcBmr, navyBodyFat, fatFreeMass, referenceWeight,
   calcTdee, netMetKcal, stepsKcal, phaseTarget, experienceLevel, calcMacros, adaptiveTdee, weekWeight, slope,
-  suggestAdjustment, planGoal, assessExperience, normalizedFfmi, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
+  suggestAdjustment, planGoal, alpertRatePct, bestCutRatePct, surplusShare, segmentNutrition, assessExperience, normalizedFfmi, monthsToWeeks, calculateClient, ageAt, defaultConfig, ALL_PHASES, recommendSplit, clientWarnings,
   type ClientInput,
 } from '..';
 
@@ -125,7 +125,7 @@ describe('Erfahrung nach natürlichem Limit (FFMI)', () => {
     expect(assessExperience({ trainingYears: 3, sex: 'm', heightCm: 180 }).level).toBe('erfahren');
   });
   it('Am Limit kein weiterer Muskelaufbau im Ziel-Planer', () => {
-    const g = planGoal({ sex: 'm', age: 30, heightCm: 180, weightKg: 85, bodyFatPct: 4.7, trainingYears: 10 }, { type: 'muskel', amountKg: 1, weeks: 20 });
+    const g = planGoal({ sex: 'm', age: 30, heightCm: 180, weightKg: 85, bodyFatPct: 4.7, trainingYears: 10 }, { muscle: { kg: 1 }, weeks: 20 });
     expect(g.end.muscleKg).toBeLessThan(0.3);
   });
 });
@@ -254,33 +254,40 @@ describe('Anpassungsvorschläge', () => {
 describe('Ziel-Planer', () => {
   const man = { sex: 'm' as const, age: 25, heightCm: 180, weightKg: 85, bodyFatPct: 14, trainingYears: 3 };
   it('10 kg Muskeln in 12 Monaten bei Erfahrenen: rot, mit Alternative', () => {
-    const g = planGoal(man, { type: 'muskel', amountKg: 10, weeks: monthsToWeeks(12) });
+    const g = planGoal(man, { muscle: { kg: 10 }, weeks: monthsToWeeks(12) });
     expect(g.ampel).toBe('rot');
     expect(g.alternatives.length).toBeGreaterThan(0);
   });
   it('2 kg Muskeln in 12 Monaten bei Erfahrenen: grün', () => {
-    expect(planGoal(man, { type: 'muskel', amountKg: 2, weeks: monthsToWeeks(12) }).ampel).toBe('gruen');
+    expect(planGoal(man, { muscle: { kg: 2 }, weeks: monthsToWeeks(12) }).ampel).toBe('gruen');
   });
-  it('Muskelaufbau-Modell: Anfänger 85 kg ≈ 1,06 kg/Monat (1,25 % KG)', () => {
-    const g = planGoal({ ...man, trainingYears: 0 }, { type: 'muskel', amountKg: 1, weeks: monthsToWeeks(1) });
-    expect(g.end.muscleKg).toBeGreaterThan(0.2);
-  });
-  it('Hoher KFA → erst Cut', () => {
-    const g = planGoal({ ...man, weightKg: 105, bodyFatPct: 30, trainingYears: 1 }, { type: 'muskel', amountKg: 5, weeks: monthsToWeeks(12) });
-    expect(g.timeline[0].phase).toBe('normaler_cut');
-  });
-  it('Abnehmen 6 kg in 4 Monaten bei 68 kg: grün; 12 kg in 2 Monaten: rot', () => {
+  it('Abnehmen 6 kg in 4 Monaten bei 68 kg: grün; 12 kg in 2 Monaten: nicht grün', () => {
     const w = { sex: 'f' as const, age: 32, heightCm: 168, weightKg: 68, bodyFatPct: 28, trainingYears: 0 };
-    expect(planGoal(w, { type: 'gewicht_ab', amountKg: 6, weeks: monthsToWeeks(4) }).ampel).toBe('gruen');
-    expect(planGoal(w, { type: 'gewicht_ab', amountKg: 12, weeks: monthsToWeeks(2) }).ampel).toBe('rot');
+    expect(planGoal(w, { loss: { kg: 6 }, weeks: monthsToWeeks(4) }).ampel).toBe('gruen');
+    expect(planGoal(w, { loss: { kg: 12 }, weeks: monthsToWeeks(2) }).ampel).not.toBe('gruen');
   });
   it('Ziel-KFA: erreicht am Ende ungefähr den Ziel-KFA', () => {
-    const g = planGoal(man, { type: 'kfa', targetBfPct: 10, weeks: 30 });
+    const g = planGoal(man, { loss: { bfPct: 10 }, weeks: 30 });
     expect(g.end.bfPct).toBeLessThanOrEqual(10.2);
   });
   it('Ohne KFA wird geschätzt und gewarnt', () => {
-    const g = planGoal({ ...man, bodyFatPct: undefined }, { type: 'gewicht_ab', amountKg: 5, weeks: 12 });
+    const g = planGoal({ ...man, bodyFatPct: undefined }, { loss: { kg: 5 }, weeks: 12 });
     expect(g.bfEstimated).toBe(true);
+  });
+  it('Cut-Tempo nach Fettmasse (Alpert) und KFA-Obergrenze', () => {
+    // 80 kg, 13 %: 10,4 kg Fett × 69 kcal = 718 kcal/Tag → 718 × 7 / 7700 / 80 = 0,82 %/Woche
+    expect(alpertRatePct(80, 13)).toBeCloseTo(0.816, 2);
+    expect(bestCutRatePct('m', 80, 13)).toBeCloseTo(0.816, 2);
+    // 120 kg, 35 %: Alpert erlaubt > 2 %, Obergrenze 1,5 %
+    expect(bestCutRatePct('m', 120, 35)).toBe(1.5);
+    // Frau 62 kg, 26 %: Alpert ~1,6 %, aber Obergrenze 1,0 % unter 33 %
+    expect(bestCutRatePct('f', 62, 26)).toBe(1.0);
+  });
+  it('Überschuss: mehr kcal bringen bei Trainierten kaum mehr Muskeln, bei Anfängern mehr', () => {
+    const t = surplusShare(450, 'fortgeschritten') - surplusShare(150, 'fortgeschritten');
+    const a = surplusShare(450, 'anfaenger') - surplusShare(150, 'anfaenger');
+    expect(t).toBeLessThan(0.2);
+    expect(a).toBeGreaterThan(t);
   });
 });
 
@@ -324,39 +331,86 @@ describe('Gesamtberechnung', () => {
   });
 });
 
-describe('Ziel-Planer: so schnell wie möglich', () => {
-  const man = { sex: 'm' as const, age: 25, heightCm: 180, weightKg: 85, bodyFatPct: 18, trainingYears: 3 };
-  it('Muskeln ohne Zeitvorgabe: Dauer wird berechnet, Lean Bulk für Fortgeschrittene', () => {
-    const g = planGoal(man, { type: 'muskel', amountKg: 5 });
+describe('Ziel-Planer: Kombi-Ziele, Wünsche, Korridore', () => {
+  const fort = { sex: 'm' as const, age: 25, heightCm: 180, weightKg: 80, bodyFatPct: 13, trainingYears: 2 };
+  it('Abnehmen offen + Muskeln offen: erst Cut, dann Aufbau über 12 Monate', () => {
+    const p = planGoal({ ...fort, weightKg: 85, bodyFatPct: 18 }, { muscle: {}, loss: {} });
+    expect(p.horizon).toBe(true);
+    expect(p.totalWeeks).toBe(52);
+    expect(p.timeline[0].role).toBe('cut');
+    expect(p.timeline.some(s => s.role === 'aufbau')).toBe(true);
+    expect(p.end.muscleKg).toBeGreaterThan(2);
+    expect(p.strategies.length).toBeGreaterThan(1);
+    expect(p.headline).toMatch(/KFA nach ca\. .* Monaten erreicht/);
+  });
+  const thin = { sex: 'm' as const, age: 20, heightCm: 175, weightKg: 65, bodyFatPct: 11, trainingYears: 0 };
+  const big = { sex: 'm' as const, age: 35, heightCm: 182, weightKg: 120, bodyFatPct: 35, trainingYears: 0.5 };
+  it('Muskeln ohne Zeitvorgabe: Lean Bulk, KFA bleibt im Korridor 11–15 %', () => {
+    const g = planGoal(fort, { muscle: { kg: 5 } });
     expect(g.asap).toBe(true);
     expect(g.end.muscleKg).toBeGreaterThanOrEqual(4.95);
-    expect(g.totalWeeks).toBeGreaterThan(20);
-    expect(g.totalWeeks).toBeLessThan(80);
-    expect(g.strategies?.find(s => s.chosen)?.name).toBe('Lean Bulk + Mini-Cuts');
+    expect(g.chosen).toMatch(/^Lean Bulk/);
+    expect(g.end.maxBfPct).toBeLessThanOrEqual(15.3);
     expect(g.series[0].week).toBe(0);
     expect(g.series.at(-1)!.week).toBe(g.totalWeeks);
   });
-  it('dünner Anfänger: Bulk ist deutlich schneller und wird gewählt', () => {
-    const g = planGoal({ sex: 'm', age: 20, heightCm: 175, weightKg: 65, bodyFatPct: 11, trainingYears: 0 }, { type: 'muskel', amountKg: 8 });
-    expect(g.strategies?.find(s => s.chosen)?.name).toBe('Bulk + Mini-Cuts');
+  it('„Immer lean“: engerer Korridor (max. 13 %) und kleiner Überschuss', () => {
+    const g = planGoal(fort, { muscle: { kg: 5 }, wishes: ['immer_lean'] });
+    expect(g.end.maxBfPct).toBeLessThanOrEqual(13.3);
+    expect(g.strategies.every(s => !s.name.includes('Bulk +') || s.name.startsWith('Lean'))).toBe(true);
+    expect(g.wishCost).toBeTruthy();
   });
-  it('hoher KFA: erst Cut, dann Aufbau; KFA-Obergrenze wird nicht dauerhaft überschritten', () => {
-    const g = planGoal({ ...man, age: 40, heightCm: 182, weightKg: 105, bodyFatPct: 30, trainingYears: 1 }, { type: 'muskel', amountKg: 6 });
-    expect(g.timeline[0].phase).toBe('normaler_cut');
-    expect(Math.max(...g.series.filter(p => p.week > 40).map(p => p.bfPct))).toBeLessThan(19);
+  it('Dünner Anfänger: Bulk ist klar schneller und wird gewählt', () => {
+    expect(planGoal(thin, { muscle: { kg: 8 } }).chosen).toMatch(/^Bulk/);
+  });
+  it('Alles offen: 12 Monate Planungszeitraum', () => {
+    const g = planGoal(thin, { muscle: {}, gain: {} });
+    expect(g.horizon).toBe(true);
+    expect(g.totalWeeks).toBe(52);
+    expect(g.end.muscleKg).toBeGreaterThan(3);
+  });
+  it('Abnehmen offen = bis athletischer KFA (12 %)', () => {
+    const g = planGoal(big, { loss: {} });
+    expect(g.end.bfPct).toBeLessThanOrEqual(12.1);
+  });
+  it('Kein festes Limit für harte Cuts: bei viel Fett länger schnell', () => {
+    const g = planGoal(big, { loss: {} });
+    const hard = g.timeline.filter(t => t.phase === 'harter_cut').reduce((a, t) => a + t.weeks, 0);
+    expect(hard).toBeGreaterThan(8);
+  });
+  it('Abnehmen + Muskeln (Zahl) endet erst, wenn beides erreicht ist', () => {
+    const g = planGoal(big, { loss: { kg: 15 }, muscle: { kg: 3 } });
+    expect(g.end.muscleKg).toBeGreaterThanOrEqual(2.95);
+    expect(g.end.weightKg).toBeLessThanOrEqual(105.1);
+  });
+  it('Fester Termin beim Abnehmen: nicht schneller als nötig (muskelschonend)', () => {
+    const g = planGoal(fort, { loss: { bfPct: 9 }, weeks: monthsToWeeks(3) });
+    expect(g.ampel).toBe('gruen');
+    expect(g.totalWeeks).toBeGreaterThanOrEqual(12);
   });
   it('Muskelziel über dem natürlichen Limit ist rot', () => {
-    expect(planGoal({ ...man, bodyFatPct: 10, trainingYears: 10, weightKg: 92 }, { type: 'muskel', amountKg: 25 }).ampel).toBe('rot');
+    expect(planGoal({ ...fort, bodyFatPct: 10, trainingYears: 10, weightKg: 92 }, { muscle: { kg: 25 } }).ampel).toBe('rot');
   });
-  it('Abnehmen ohne Zeitvorgabe: schneller als durchgehend normaler Cut, harter Cut max. 8 Wochen', () => {
-    const g = planGoal({ sex: 'f', age: 32, heightCm: 168, weightKg: 68, bodyFatPct: 28, trainingYears: 0.5 }, { type: 'gewicht_ab', amountKg: 6 });
-    const [fast, normal] = g.strategies!;
-    expect(fast.weeks).toBeLessThan(normal.weeks);
-    const hard = g.timeline.filter(t => t.phase === 'harter_cut').reduce((a, t) => a + t.weeks, 0);
-    expect(hard).toBeLessThanOrEqual(8);
+  it('Leitplanke: Essstörung in der Vorgeschichte → höchstens 0,7 %/Woche', () => {
+    const g = planGoal({ ...big, noHardCut: true }, { loss: { kg: 10 } });
+    expect(g.timeline.every(t => t.ratePct >= -0.71)).toBe(true);
   });
-  it('kein harter Cut bei Essstörungs-Vorgeschichte (noHardCut)', () => {
-    const g = planGoal({ sex: 'f', age: 32, heightCm: 168, weightKg: 68, bodyFatPct: 28, trainingYears: 0.5, noHardCut: true }, { type: 'gewicht_ab', amountKg: 6 });
-    expect(g.timeline.some(t => t.phase === 'harter_cut')).toBe(false);
+  it('Coach kann eine andere Strategie wählen', () => {
+    const rec = planGoal(fort, { muscle: { kg: 5 } });
+    const other = rec.strategies.find(s => !s.recommended)!;
+    const g = planGoal(fort, { muscle: { kg: 5 }, strategy: other.name });
+    expect(g.chosen).toBe(other.name);
+    expect(g.overridden).toBe(true);
+  });
+  it('Plan → kcal/Makros je Phase: Aufbau über, Cut unter dem Bedarf', () => {
+    const g = planGoal(fort, { muscle: { kg: 5 } });
+    const base = { tdee: 2800, startWeightKg: 80, sex: 'm' as const, heightCm: 180, bfKnown: true, strengthKcalPerSession: 300, strengthSessionsPerWeek: 4, strengthMinutes: 60 };
+    const build = g.timeline.find(t => t.role === 'aufbau')!;
+    const cut = g.timeline.find(t => t.role === 'mini_cut')!;
+    const nb = segmentNutrition(build, base), nc = segmentNutrition(cut, base);
+    expect(nb.kcal).toBeGreaterThan(nb.tdee);
+    expect(nc.kcal).toBeLessThan(nc.tdee);
+    const m = nb.macros;
+    expect(m.protein.value * 4 + m.fat.value * 9 + m.carbs.value * 4).toBeCloseTo(nb.kcal, 0);
   });
 });

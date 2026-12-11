@@ -1,6 +1,7 @@
 import { defaultConfig, type EngineConfig } from './config';
 import type { PhaseId, SafetyInput, Sex } from './types';
 import { fmt } from './util';
+import { alpertRatePct } from './goalPlanner';
 
 export interface Warning {
   level: 'info' | 'warnung' | 'kritisch';
@@ -20,22 +21,25 @@ export function clientWarnings(
   if (p.age < 18) w.push({ level: 'kritisch', text: 'Unter 18: Einwilligung der Erziehungsberechtigten nötig, keine aggressiven Defizite (Wachstum).' });
   if (p.bodyFatPct != null && p.bodyFatPct < cfg.lowBf[p.sex])
     w.push({ level: 'warnung', text: `Sehr niedriger KFA (${fmt(p.bodyFatPct, 1)} % < ${cfg.lowBf[p.sex]} %): weiteres Defizit nur kurz und mit Bedacht.` });
-  if (p.weeksInDeficit != null && p.weeksInDeficit >= cfg.dietBreak.afterWeeks)
-    w.push({ level: 'warnung', text: `Schon ${p.weeksInDeficit} Wochen im Defizit: Diet Break (${cfg.dietBreak.lengthWeeks}–2 Wochen auf Erhaltungskalorien) oder Refeeds einplanen.` });
+  if (p.weeksInDeficit != null && p.weeksInDeficit >= cfg.plan.dietBreak.afterWeeks)
+    w.push({ level: 'info', text: `Schon ${p.weeksInDeficit} Wochen im Defizit. Wenn Hunger, Energie oder Leistung leiden: Diet Break (1–2 Wochen Erhalt) oder Refeeds.` });
   return w;
 }
 
 export function phaseWarnings(
-  p: { phase: PhaseId; sex: Sex; kcal: number; bmr: number; bodyFatPct?: number; fatG: number; fatMinG: number; safety?: SafetyInput },
+  p: { phase: PhaseId; sex: Sex; kcal: number; bmr: number; bodyFatPct?: number; weightKg?: number; fatG: number; fatMinG: number; safety?: SafetyInput },
   cfg: EngineConfig = defaultConfig,
 ): Warning[] {
   const w: Warning[] = [];
   const cut = p.phase.endsWith('_cut');
   if (p.kcal < p.bmr) w.push({ level: 'warnung', text: `Kalorien (${fmt(p.kcal)}) liegen unter dem Grundumsatz (${fmt(p.bmr)}).` });
   if (p.phase === 'harter_cut') {
-    w.push({ level: 'info', text: `Harter Cut: maximal ca. ${cfg.maxHardCutWeeks} Wochen.` });
-    if (p.bodyFatPct != null && p.bodyFatPct < cfg.hardCutMinBf[p.sex])
-      w.push({ level: 'warnung', text: `Harter Cut bei schon niedrigem KFA (< ${cfg.hardCutMinBf[p.sex]} %): hohes Risiko für Muskelverlust. Leichter Cut empfohlen.` });
+    if (p.weightKg != null && p.bodyFatPct != null) {
+      const rate = p.bodyFatPct >= cfg.hardCutHighRate.minBf[p.sex] ? -cfg.hardCutHighRate.ratePctPerWeek : 1.0;
+      const lim = alpertRatePct(p.weightKg, p.bodyFatPct, cfg);
+      if (rate > lim * 1.05)
+        w.push({ level: 'info', text: `Bei ${fmt(p.bodyFatPct, 1)} % KFA sind ca. ${fmt(lim, 2)} % KG/Woche muskelschonend möglich (Alpert-Regel). Darüber steigt der Muskelverlust.` });
+    }
     if (p.safety?.eatingDisorderHistory) w.push({ level: 'kritisch', text: 'Harter Cut bei Essstörungs-Vorgeschichte nicht empfohlen.' });
   }
   if (cut && p.safety?.pregnantOrBreastfeeding) w.push({ level: 'kritisch', text: 'Kein Defizit in Schwangerschaft/Stillzeit.' });

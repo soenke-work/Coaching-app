@@ -18,6 +18,7 @@ export * from './phases';
 export * from './macros';
 export * from './adaptive';
 export * from './goalPlanner';
+export * from './planNutrition';
 export * from './safety';
 export * from './split';
 export * from './adjustments';
@@ -75,7 +76,7 @@ export function calculateClient(
       mealsPerDay: input.mealsPerDay,
     }, cfg);
     const warnings = [
-      ...phaseWarnings({ phase: id, sex: input.sex, kcal: target.kcal.value, bmr: bmr.main.value, bodyFatPct: input.bodyFatPct, fatG: macros.fat.value, fatMinG, safety: input.safety }, cfg),
+      ...phaseWarnings({ phase: id, sex: input.sex, kcal: target.kcal.value, bmr: bmr.main.value, bodyFatPct: input.bodyFatPct, weightKg: input.weightKg, fatG: macros.fat.value, fatMinG, safety: input.safety }, cfg),
       ...macros.warnings.map(t => ({ level: 'warnung' as const, text: t })),
     ];
     const split = recommendSplit({

@@ -151,41 +151,89 @@ export const defaultConfig = {
   } as Record<Experience, { min: number; max: number }>,
   /** Faktor für Frauen (absolute Zunahme geringer, relative ähnlich: Roberts 2020, Refalo 2025) */
   femaleMuscleFactor: 0.75,
-  /** Anteil Magermasse am Gewichtsverlust im Cut (bei hohem Protein + Krafttraining) */
-  leanLossFraction: 0.1,
   /**
-   * Anteil der maximal möglichen Muskelzunahme je Phase und Erfahrung (Heuristik).
-   * Lean Bulk: Anfänger profitieren noch etwas von mehr Überschuss (Iraki 2019), Trainierte kaum (Helms 2023).
-   * Rekomp/Cut: Muskelaufbau im Defizit v. a. bei Anfängern/Wiedereinsteigern mit höherem KFA (Barakat 2020).
+   * Muskelaufbau im Defizit/bei Erhalt als Anteil des Maximums (Heuristik).
+   * Rekomposition: v. a. Anfänger, Wiedereinsteiger, höherer KFA, aber auch Trainierte (Barakat 2020).
    */
   muscleRateFactor: {
-    lean_bulk: { anfaenger: 0.85, fortgeschritten: 0.95, erfahren: 1 },
-    bulk: { anfaenger: 1, fortgeschritten: 1, erfahren: 1 },
     rekomp: { anfaenger: 0.5, fortgeschritten: 0.25, erfahren: 0.1 },
-    /** nur wenn KFA über „erst Cut“-Schwelle */
+    /** im Cut nur bei höherem KFA (siehe plan.cutMuscleMinBf) */
     cut: { anfaenger: 0.25, fortgeschritten: 0, erfahren: 0 },
-  } as Record<'lean_bulk' | 'bulk' | 'rekomp' | 'cut', Record<Experience, number>>,
+  } as Record<'rekomp' | 'cut', Record<Experience, number>>,
   /** Rekomp: leichte Abnahme pro Woche in % KG */
   recompRatePct: 0.1,
-  /** Rekomp-Phase im Ziel-Planer höchstens so lange, danach Cut */
-  maxRecompWeeks: 26,
-  /** Planungshorizont für „so schnell wie möglich“ */
-  maxPlanWeeks: 520,
 
-  /** Ab diesem KFA zuerst Cut empfehlen */
-  cutFirstBf: { m: 20, f: 30 },
-  /** Ziel-KFA am Ende eines vorgeschalteten Cuts */
-  cutFirstTargetBf: { m: 15, f: 24 },
-  /** Im Aufbau: Mini-Cut auslösen, wenn KFA diesen Wert erreicht */
-  bulkCeilingBf: { m: 18, f: 27 }, // Frauen ≈ Männer + 9 %-Punkte (essenzielles Fett ca. 3 vs. 12 %)
-  miniCutWeeks: 4,
-  /** Diet Break: nach X Wochen Defizit Y Wochen Erhalt */
-  dietBreak: { afterWeeks: 10, lengthWeeks: 1 },
-  maxHardCutWeeks: 8,
+  /** Ziel-Planer */
+  plan: {
+    /** Planungszeitraum, wenn alle Ziele offen sind */
+    horizonWeeks: 52,
+    /** längster simulierter Zeitraum */
+    maxWeeks: 520,
+    /**
+     * Wie viel vom maximal möglichen Muskelaufbau ein Überschuss bringt:
+     * Anteil = 1 − (1 − base) · e^(−Überschuss/tau). Anfänger profitieren länger von mehr Überschuss (Iraki 2019),
+     * Trainierte kaum (Helms 2023: 5 % vs. 15 % Überschuss ohne klaren Unterschied bei den Muskeln). Heuristik.
+     */
+    surplusResponse: {
+      anfaenger: { base: 0.5, tau: 250 },
+      fortgeschritten: { base: 0.3, tau: 100 },
+      erfahren: { base: 0.2, tau: 90 },
+    } as Record<Experience, { base: number; tau: number }>,
+    /** Energie für 1 kg neue Magermasse inkl. Aufbaukosten (kcal) */
+    kcalPerKgLean: 2500,
+    /** Überschuss-Stufen in kcal/Tag, die der Planer vergleicht */
+    leanBulkSurplus: [150, 200, 250, 300],
+    bulkSurplus: [350, 500],
+    /** Höchster Überschuss bei „wenig Appetit“ bzw. „immer lean“ */
+    smallSurplusMax: 200,
+    /**
+     * KFA-Korridore im Aufbau (Praxis-Faustregeln, nicht Studienwerte; KFA beeinflusst die Aufbaurate nicht):
+     * Lean Bulk ca. 10–15 % (Männer) / 20–24 % (Frauen), Bulk bis 18 / 27 %. Frauen ≈ Männer + 9 %-Punkte.
+     * Bei der Obergrenze Mini-Cut zurück auf die Untergrenze.
+     */
+    corridor: {
+      lean: { ceiling: { m: 15, f: 24 }, floor: { m: 11, f: 21 } },
+      leanStrict: { ceiling: { m: 13, f: 22 }, floor: { m: 10, f: 20 } },
+      bulk: { ceiling: { m: 18, f: 27 }, floor: { m: 13, f: 23 } },
+    },
+    /**
+     * Schnellstes muskelschonendes Defizit (Alpert 2005): ca. 69 kcal pro kg Fettmasse und Tag (31 kcal/lb).
+     * Je mehr Fett, desto schneller geht es ohne Muskelverlust.
+     */
+    alpertKcalPerKgFat: 69,
+    /**
+     * Praktische Obergrenze im Cut in % KG/Woche je nach KFA: Helms 2014 empfiehlt 0,5–1 % für schlankere Sportler;
+     * bei viel Körperfett ist schneller vertretbar (Ashtary-Larky 2020: kein Unterschied bei der Magermasse).
+     */
+    cutRateCaps: [
+      { minBf: { m: 0, f: 0 }, rate: 1.0 },
+      { minBf: { m: 25, f: 33 }, rate: 1.25 },
+      { minBf: { m: 30, f: 38 }, rate: 1.5 },
+    ],
+    /** Obergrenze bei Essstörung in der Vorgeschichte, Schwangerschaft/Stillzeit, unter 18 */
+    guardedCutRatePct: 0.7,
+    /** Wunsch „Muskeln maximal erhalten“: Anteil des Alpert-Maximums */
+    muscleSparingFactor: 0.75,
+    /** Anteil Magermasse am Verlust innerhalb des Alpert-Limits; darüber steigt er */
+    leanLossBase: 0.1,
+    leanLossPerExcess: 0.25,
+    leanLossMax: 0.5,
+    /** Im Cut Muskelaufbau nur bei KFA darüber (Anfänger/Wiedereinsteiger) */
+    cutMuscleMinBf: { m: 20, f: 30 },
+    /** „Abnehmen offen“: athletischer Ziel-KFA */
+    athleticBf: { m: 12, f: 22 },
+    /** Wunsch „Diet Breaks“: nach X Wochen Defizit Y Wochen Erhalt */
+    dietBreak: { afterWeeks: 10, lengthWeeks: 1 },
+    /** Gewichtung bei der Wahl: Wochen + fatWeight·kg Fettzunahme − muscleWeight·kg Muskeln (+ bulkPenaltyWeeks bei Bulk) */
+    muscleWeight: 4,
+    fatWeight: { normal: 1, lean: 2, tempo: 0 },
+    bulkPenaltyWeeks: 4,
+    /** Faktor für Kalorienbedarf bei anderem Gewicht: TDEE · (Gewicht/Startgewicht)^x */
+    tdeeWeightExponent: 0.75,
+  },
 
-  /** Sicherheits-Grenzen */
+  /** Hinweis bei sehr niedrigem KFA */
   lowBf: { m: 8, f: 15 },
-  hardCutMinBf: { m: 12, f: 20 },
 
   /** Adaptiver TDEE */
   adaptive: {

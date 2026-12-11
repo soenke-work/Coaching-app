@@ -39,10 +39,8 @@ export default function PhasesTab({ phases, full, cfg, client }: TabProps) {
                   {a.adjustments.map((x, i) => <li key={i} className="rounded-lg bg-slate-50 p-2"><b>{fmtDate(x.date)}: {x.kcalChange > 0 ? '+' : ''}{x.kcalChange} kcal</b><br /><span className="text-slate-600">{x.reason}</span></li>)}
                 </ul>
               )}
-              {phaseConfig(a.phase, cfg).id === 'harter_cut' && daysBetween(a.startDate, todayIso()) / 7 > cfg.maxHardCutWeeks &&
-                <p className="mt-3 rounded-xl bg-amber-50 p-2 text-sm text-amber-900">⚠️ Harter Cut läuft länger als {cfg.maxHardCutWeeks} Wochen.</p>}
-              {a.phase.endsWith('_cut') && daysBetween(a.startDate, todayIso()) / 7 >= cfg.dietBreak.afterWeeks &&
-                <p className="mt-3 rounded-xl bg-amber-50 p-2 text-sm text-amber-900">⚠️ Schon {cfg.dietBreak.afterWeeks}+ Wochen im Defizit: Diet Break oder Refeeds erwägen.</p>}
+              {a.phase.endsWith('_cut') && daysBetween(a.startDate, todayIso()) / 7 >= cfg.plan.dietBreak.afterWeeks &&
+                <p className="mt-3 rounded-xl bg-sky-50 p-2 text-sm text-sky-900">ℹ️ Schon {cfg.plan.dietBreak.afterWeeks}+ Wochen im Defizit. Wenn Hunger, Energie oder Leistung leiden: Diet Break oder Refeeds.</p>}
             </div>
           </div>
         </Card>

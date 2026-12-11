@@ -118,7 +118,7 @@ export default function PdfTab({ client, checkIns, full, cfg }: TabProps) {
             <div className="text-sm font-semibold text-brand-700">Ziel & Zeitplan</div>
             <p className="mt-1 font-medium">{full.goal.headline}</p>
             {coach && <ul className="list-disc pl-5 text-[12px] text-slate-600">{full.goal.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul>}
-            <div className="mt-2"><Timeline plan={full.goal} /></div>
+            <div className="mt-2"><Timeline plan={full.goal} nutrition={full.goalNutrition} /></div>
           </div>
         )}
 

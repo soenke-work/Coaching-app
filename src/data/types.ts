@@ -1,4 +1,4 @@
-import type { BfMethod, CardioEntry, Intensity, PhaseId, Sex, TrackingQuality, GoalType } from '../lib/engine';
+import type { BfMethod, CardioEntry, Intensity, PhaseId, Sex, TrackingQuality, Wish } from '../lib/engine';
 
 /** Gemeinsame Felder für Synchronisierung: zuletzt geändert + Löschmarker */
 export interface SyncBase {
@@ -61,14 +61,28 @@ export interface ClientProfile {
   weightAffectingMeds?: string;
 }
 
+export type GoalDirection = 'muskel' | 'abnehmen' | 'zunehmen';
+
+/** Ziel: Richtungen (mehrere möglich), je optional eine Zahl (leer = offen), Zeit, Wünsche */
 export interface GoalSettings {
-  type: GoalType;
-  amountKg?: number;
+  directions?: GoalDirection[];
+  muscleMode?: 'offen' | 'kg';
+  muscleKg?: number;
+  lossMode?: 'offen' | 'kg' | 'kfa';
+  lossKg?: number;
   targetBfPct?: number;
+  gainMode?: 'offen' | 'kg';
+  gainKg?: number;
   mode: 'monate' | 'datum' | 'asap';
   months?: number;
   eventDate?: string;
   eventName?: string;
+  wishes?: Wish[];
+  /** vom Coach gewählter Weg (sonst Empfehlung) */
+  strategy?: string;
+  /** altes Format (vor Kombi-Zielen) */
+  type?: 'muskel' | 'gewicht_zu' | 'gewicht_ab' | 'kfa';
+  amountKg?: number;
 }
 
 export interface ClientRecord extends SyncBase {
