@@ -4,8 +4,8 @@ import { fmtDate } from '../../data/compute';
 import { phaseConfig } from '../../lib/engine';
 import { evaluateWeeks } from '../../lib/weeks';
 import { progressReport, quarterReport, quarters, reportPreview, type ReportCtx } from '../../lib/reports';
-import { Button, Card, Field, Segmented, Select, TextArea, Toggle } from '../../ui/kit';
-import { sharePdf } from '../../ui/IntakeButtons';
+import { Card, Field, Segmented, Select, TextArea, Toggle } from '../../ui/kit';
+import { PdfShareButton } from '../../ui/PdfShare';
 import { useSettings } from '../../ui/hooks';
 import type { TabProps } from './shared';
 
@@ -40,7 +40,6 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
   const q = qs.find(x => String(x.n) === qn) ?? defaultQ;
   const [note, setNote] = useState('');
   const [withTraining, setWithTraining] = useState(!!client.goal?.directions?.includes('muskel'));
-  const [busy, setBusy] = useState(false);
   const preview = useMemo(() => {
     if (!checkIns.length || (mode === 'quartal' && !q)) return undefined;
     if (mode === 'quartal') return reportPreview(quarterReport(ctx, q!, withTraining));
@@ -49,23 +48,20 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
   }, [ctx, mode, q, withTraining, checkIns.length]);
   const title = mode === 'quartal' ? 'Quartalsbericht' : mode === 'zwischen' ? 'Zwischenbericht' : 'Abschlussbericht';
 
-  const send = async () => {
-    if (mode === 'quartal' && !q) return;
-    setBusy(true);
-    try {
-      const { generateReportPdf } = await import('../../lib/reportPdf');
-      const content = mode === 'quartal' ? quarterReport(ctx, q!, withTraining) : progressReport(ctx, mode, withTraining);
-      const bytes = await generateReportPdf(content, { coachName: settings?.coachName, clientName: client.name, note });
-      const safe = client.name.trim().replace(/[^\p{L}\p{N}]+/gu, '-') || 'Klient';
-      const suffix = mode === 'quartal' ? `Q${q!.n}` : content.to;
-      if (await sharePdf(bytes, `${title}_${safe}_${suffix}.pdf`, title)) {
-        if (mode === 'quartal' && q!.complete) {
-          const fresh = await db.clients.get(client.id);
-          if (fresh && (fresh.reportSentFor ?? '') < q!.to) await saveClient({ ...fresh, reportSentFor: q!.to });
-        }
-        onClose();
-      }
-    } finally { setBusy(false); }
+  const make = async () => {
+    const { generateReportPdf } = await import('../../lib/reportPdf');
+    const content = mode === 'quartal' ? quarterReport(ctx, q!, withTraining) : progressReport(ctx, mode, withTraining);
+    const bytes = await generateReportPdf(content, { coachName: settings?.coachName, clientName: client.name, note });
+    const safe = client.name.trim().replace(/[^\p{L}\p{N}]+/gu, '-') || 'Klient';
+    const suffix = mode === 'quartal' ? `Q${q!.n}` : content.to;
+    return { bytes, fileName: `${title}_${safe}_${suffix}.pdf`, title };
+  };
+  const onShared = async () => {
+    if (mode === 'quartal' && q?.complete) {
+      const fresh = await db.clients.get(client.id);
+      if (fresh && (fresh.reportSentFor ?? '') < q.to) await saveClient({ ...fresh, reportSentFor: q.to });
+    }
+    onClose();
   };
 
   return (
@@ -92,7 +88,7 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
           </div>
         )}
                 <Field label="Dein Kommentar (steht unten im Bericht)"><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starkes Quartal: Taille −6 cm, obwohl die Waage im November stand. Nächster Fokus: …" /></Field>
-        <div className="flex justify-end"><Button disabled={busy || !checkIns.length || (mode === 'quartal' && !q)} onClick={send}>{busy ? 'Erstellt …' : '📊 PDF senden'}</Button></div>
+        <PdfShareButton key={JSON.stringify([mode, qn, withTraining, note])} disabled={!checkIns.length || (mode === 'quartal' && !q)} label="📄 PDF erstellen" make={make} onShared={onShared} />
       </div>
     </Card>
   );

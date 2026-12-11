@@ -12,7 +12,8 @@ import { bfMethodOptions } from '../ClientForm';
 import type { TabProps } from './shared';
 import { evaluateWeeks } from '../../lib/weeks';
 import { ReportCard } from './Reports';
-import { NOT_FILLED, sharePdf } from '../../ui/IntakeButtons';
+import { NOT_FILLED } from '../../ui/IntakeButtons';
+import { PdfShareButton } from '../../ui/PdfShare';
 import { useSettings } from '../../ui/hooks';
 import type { CheckInImport } from '../../lib/checkinPdf';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
@@ -119,31 +120,28 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
   const days = useMemo(() => trainingOverview(workouts, client.training).filter(d => d.active), [workouts, client.training]);
   const [withTraining, setWithTraining] = useState(days.length > 0);
   const usesHevy = workouts.slice(-10).some(w => w.source === 'hevy');
-  const [busy, setBusy] = useState(false);
   const p = full.activePhase;
   const steps = p ? full.result.phases[p.phase]?.split.steps : undefined;
   const sessions = client.profile.strengthSessionsPerWeek;
   const pending = full.suggestion && full.suggestion.kcalChange !== 0;
-  const send = async () => {
-    setBusy(true);
-    try {
-      const { generateCheckInPdf, checkInFileName } = await import('../../lib/checkinPdf');
-      const bytes = await generateCheckInPdf({
-        coachName: settings?.coachName, clientId: client.id, clientName: client.name, checkInDate: date, note, cycle: client.profile.sex === 'f' && client.profile.cycleTracking,
-        goals: p ? {
-          phaseLabel: p.planLabel ?? phaseConfig(p.phase, cfg).label, kcal: p.kcal, proteinG: p.proteinG, fatG: p.fatG, carbsG: p.carbsG,
-          steps, sessions, ratePct: p.targetRatePct, weightKg: full.cur.weightKg,
-        } : undefined,
-        measure,
-        hevy: usesHevy,
-        training: withTraining ? days.map(d => ({ day: d.day, exercises: d.exercises.map(e => ({ exercise: e.exercise, target: e.targets.map(fmtTarget).join(' / '), sets: e.targets.length })) })) : undefined,
-      });
-      if (await sharePdf(bytes, checkInFileName(client.name, date), 'Wochen-Check-in')) {
-        const fresh = await db.clients.get(client.id);
-        if (fresh) await saveClient({ ...fresh, sheetSentFor: date > (fresh.sheetSentFor ?? '') ? date : fresh.sheetSentFor });
-        onClose();
-      }
-    } finally { setBusy(false); }
+  const make = async () => {
+    const { generateCheckInPdf, checkInFileName } = await import('../../lib/checkinPdf');
+    const bytes = await generateCheckInPdf({
+      coachName: settings?.coachName, clientId: client.id, clientName: client.name, checkInDate: date, note, cycle: client.profile.sex === 'f' && client.profile.cycleTracking,
+      goals: p ? {
+        phaseLabel: p.planLabel ?? phaseConfig(p.phase, cfg).label, kcal: p.kcal, proteinG: p.proteinG, fatG: p.fatG, carbsG: p.carbsG,
+        steps, sessions, ratePct: p.targetRatePct, weightKg: full.cur.weightKg,
+      } : undefined,
+      measure,
+      hevy: usesHevy,
+      training: withTraining ? days.map(d => ({ day: d.day, exercises: d.exercises.map(e => ({ exercise: e.exercise, target: e.targets.map(fmtTarget).join(' / '), sets: e.targets.length })) })) : undefined,
+    });
+    return { bytes, fileName: checkInFileName(client.name, date), title: 'Wochen-Check-in' };
+  };
+  const onShared = async () => {
+    const fresh = await db.clients.get(client.id);
+    if (fresh) await saveClient({ ...fresh, sheetSentFor: date > (fresh.sheetSentFor ?? '') ? date : fresh.sheetSentFor });
+    onClose();
   };
   return (
     <Card title="Wochen-Bogen senden" action={<button className="px-1 text-slate-500" onClick={onClose} aria-label="Schließen">✕</button>}>
@@ -165,7 +163,7 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
           <Field label="Nächster Check-in am"><TextInput type="date" value={date} onChange={setDate} /></Field>
           <Field label="Notiz für den Klienten (optional)"><TextArea value={note} onChange={setNote} placeholder="z. B. Fokus diese Woche: Protein zum Frühstück" /></Field>
         </div>
-        <div className="flex justify-end"><Button disabled={busy || !date} onClick={send}>{busy ? 'Erstellt …' : '📤 PDF senden'}</Button></div>
+        <PdfShareButton key={JSON.stringify([date, note, measure, withTraining])} disabled={!date} label="📄 PDF erstellen" make={make} onShared={onShared} />
       </div>
     </Card>
   );
