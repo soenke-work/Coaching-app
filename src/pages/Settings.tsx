@@ -1,10 +1,11 @@
+import { RETENTION_OPTIONS } from '../lib/coaching';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { db, exportAll, mergeData, saveSettings } from '../data/db';
 import { decrypt, encrypt, syncNow, testConnection, type EncFile } from '../data/sync';
 import { defaultConfig, type PhaseConfig } from '../lib/engine';
 import { useConfig, useSettings } from '../ui/hooks';
-import { Button, Card, Field, NumInput, Segmented, TextInput } from '../ui/kit';
+import { Button, Card, Field, NumInput, Segmented, Select, TextInput } from '../ui/kit';
 import { useSyncState } from '../ui/SyncStatus';
 import { useTheme, type ThemeMode } from '../ui/theme';
 import { download } from './client/ProfileTab';
@@ -102,6 +103,20 @@ function BackupCard() {
         </label>
       </div>
       {msg && <p className="mt-2 text-sm">{msg}</p>}
+    </Card>
+  );
+}
+
+function RetentionCard() {
+  const s = useSettings();
+  return (
+    <Card title="Löschfrist nach Coaching-Ende">
+      <div className="space-y-2 text-sm">
+        <Select value={String(s?.retention ?? 'verjaehrung')} onChange={v => saveSettings({ retention: (/^\d+$/.test(v) ? Number(v) : v) as never })}
+          options={RETENTION_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
+        <p className="text-slate-600">Ist ein Coaching beendet (Profil → „Coaching beenden“), zeigt die App ab diesem Zeitpunkt einen Hinweis zum Löschen. Gelöscht wird nie automatisch.</p>
+        <p className="text-xs text-slate-500">Hintergrund: Nach Ende des Zwecks sind Daten zu löschen (Art. 5, 17 DSGVO). Behalten darf man sie, solange sie zur Abwehr von Ansprüchen nötig sind (Art. 17 Abs. 3 lit. e); die regelmäßige Verjährung ist 3 Jahre ab Jahresende (§§ 195, 199 BGB). Rechnungen (8 Jahre, § 147 AO) gehören nicht in diese App. Widerruft jemand die Einwilligung, sofort löschen. Keine Rechtsberatung: im Zweifel Datenschutz-Fachperson fragen.</p>
+      </div>
     </Card>
   );
 }
@@ -246,6 +261,7 @@ export default function Settings() {
       <div className="grid gap-4 md:grid-cols-2">
         <ThemeCard />
         <CoachCard />
+      <RetentionCard />
         <BackupCard />
       </div>
       <ConfigCard />

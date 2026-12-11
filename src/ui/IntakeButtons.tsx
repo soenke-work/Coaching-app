@@ -5,15 +5,16 @@ import { useSettings } from './hooks';
 import { db } from '../data/db';
 
 /** PDF teilen (iPhone: Teilen-Menü, z. B. WhatsApp) oder herunterladen */
-export async function sharePdf(bytes: Uint8Array, fileName: string, title: string) {
+export async function sharePdf(bytes: Uint8Array, fileName: string, title: string): Promise<boolean> {
   const file = new File([bytes as BlobPart], fileName, { type: 'application/pdf' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title }); return true; } catch (e) { if ((e as Error).name === 'AbortError') return false; }
   }
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url; a.download = fileName; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
 }
 
 export async function shareIntakePdf(coachName?: string) {

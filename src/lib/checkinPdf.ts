@@ -108,6 +108,7 @@ function sheetSections(x: WeekSheetInput): Section[] {
     [{ kind: 'radio', name: 'energie', label: 'Energie (1 = sehr müde, 5 = top)', options: scale5 }],
     [{ kind: 'radio', name: 'leistung', label: 'Training im Vergleich zur Vorwoche', options: [{ value: 'besser', label: 'Stärker' }, { value: 'gleich', label: 'Gleich' }, { value: 'schlechter', label: 'Schwächer' }] }],
   ];
+  if (x.cycle) week.push([{ kind: 'radio', name: 'periode', label: 'Periode in dieser Woche gehabt?', options: [{ value: 'nein', label: 'Nein' }, { value: 'ja', label: 'Ja' }] }]);
   if (x.cycle) week.push([{ kind: 'radio', name: 'zyklus', label: 'Zyklus gerade', options: [
     { value: 'menstruation', label: 'Periode' }, { value: 'follikel', label: 'Nach der Periode' }, { value: 'eisprung', label: 'Eisprung' }, { value: 'luteal', label: '2. Hälfte (vor der Periode)' },
   ] }]);
@@ -236,6 +237,7 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
   const h = num(v.hunger); if (h) draft.hunger = h;
   const e = num(v.energie); if (e) draft.energy = e;
   if (v.leistung === 'besser' || v.leistung === 'gleich' || v.leistung === 'schlechter') draft.performance = v.leistung;
+  if (v.periode === 'ja' || v.periode === 'nein') draft.period = v.periode === 'ja';
   if (v.zyklus) draft.cyclePhase = v.zyklus as CheckInRecord['cyclePhase'];
   draft.waistCm = val('taille', 'Taille', 40, 200);
   draft.hipCm = val('huefte', 'Hüfte', 50, 200);

@@ -102,6 +102,12 @@ export interface ClientRecord extends SyncBase {
   goal?: GoalSettings;
   notes?: string;
   training?: TrainingSettings;
+  /** Check-in-Rhythmus: alle 7 Tage ab diesem Datum (Standard: Tag des Anlegens) */
+  checkInAnchor?: string;
+  /** Check-in-Datum des zuletzt gesendeten Wochen-Bogens */
+  sheetSentFor?: string;
+  /** Coaching beendet am (für Löschfrist) */
+  endedAt?: string;
 }
 
 /** Einstellungen fürs Krafttraining (Progression) */
@@ -159,6 +165,8 @@ export interface CheckInRecord extends SyncBase {
   hunger?: number;
   energy?: number;
   cyclePhase?: 'menstruation' | 'follikel' | 'eisprung' | 'luteal' | '';
+  /** Periode in dieser Woche gehabt (bei Zyklus-Tracking) */
+  period?: boolean;
   note?: string;
 }
 
@@ -196,6 +204,8 @@ export interface PhaseRecord extends SyncBase {
 
 export interface SettingsRecord extends SyncBase {
   coachName?: string;
+  /** Löschhinweis nach Coaching-Ende: 'verjaehrung' = Ende des 3. Kalenderjahres danach (Standard), sonst Monate */
+  retention?: 'verjaehrung' | 'sofort' | 12 | 6;
   logoDataUrl?: string;
   /** Abweichungen von der Standard-Config (nur geänderte Werte) */
   configOverrides?: Record<string, unknown>;

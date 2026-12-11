@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, Bar } from 'recharts';
-import { db, deleteCheckIn, newId, saveCheckIn, savePhase, saveWorkouts, todayIso } from '../../data/db';
+import { db, deleteCheckIn, newId, saveCheckIn, saveClient, savePhase, saveWorkouts, todayIso } from '../../data/db';
+import { addDays, checkInSchedule, checkInSignals, type Schedule } from '../../lib/coaching';
 import { fmtTarget, trainingOverview } from '../../lib/training';
 import { fmtDate } from '../../data/compute';
 import type { CheckInRecord, PhaseRecord, WorkoutRecord } from '../../data/types';
@@ -15,6 +16,43 @@ import type { CheckInImport } from '../../lib/checkinPdf';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 
 const PERF = { besser: '↑', gleich: '→', schlechter: '↓' } as const;
+/** Monatsbericht für den Klienten */
+function ReportCard({ client, checkIns, workouts, full, cfg, weeks, onClose }: Pick<TabProps, 'client' | 'checkIns' | 'workouts' | 'full' | 'cfg'> & { weeks: WeekEval[]; onClose: () => void }) {
+  const settings = useSettings();
+  const last = checkIns[checkIns.length - 1]?.date ?? todayIso();
+  const first = checkIns[0]?.date ?? last;
+  const [span, setSpan] = useState<'4' | 'alles'>('4');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const from = span === '4' ? addDaysIso(last, -28) : addDaysIso(first, -1);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const { generateReportPdf, reportData } = await import('../../lib/reportPdf');
+      const inP = weeks.filter(w => w.c.date > from && w.c.date <= last);
+      const data = reportData({
+        checkIns, workouts, training: client.training, from, to: last,
+        weekTargets: { met: inP.reduce((a, w) => a + w.targets.filter(t => t.status === 'ok').length, 0), total: inP.reduce((a, w) => a + w.targets.length, 0) },
+      });
+      const p = full.activePhase;
+      const bytes = await generateReportPdf({ ...data, coachName: settings?.coachName, clientName: client.name, note, phaseLabel: p ? p.planLabel ?? phaseConfig(p.phase, cfg).label : undefined });
+      const safe = client.name.trim().replace(/[^\p{L}\p{N}]+/gu, '-') || 'Klient';
+      if (await sharePdf(bytes, `Monatsbericht_${safe}_${last}.pdf`, 'Monatsbericht')) onClose();
+    } finally { setBusy(false); }
+  };
+  return (
+    <Card title="Monatsbericht" action={<button className="px-1 text-slate-500" onClick={onClose} aria-label="Schließen">✕</button>}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">PDF für den Klienten: Gewicht, Taille, KFA, erreichte Wochenziele, Gewichtskurve und die größten Fortschritte im Training, dazu dein Kommentar.</p>
+        <Field label="Zeitraum"><Segmented value={span} onChange={setSpan} options={[{ value: '4', label: 'Letzte 4 Wochen' }, { value: 'alles', label: 'Seit Start' }]} /></Field>
+        <p className="text-xs text-slate-500">{fmtDate(addDaysIso(from, 1))} bis {fmtDate(last)} (bis zum letzten Check-in)</p>
+        <Field label="Dein Kommentar (optional)"><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starker Monat: 2 kg runter und trotzdem stärker geworden. Nächster Fokus: …" /></Field>
+        <div className="flex justify-end"><Button disabled={busy || !checkIns.length} onClick={send}>{busy ? 'Erstellt …' : '📊 PDF senden'}</Button></div>
+      </div>
+    </Card>
+  );
+}
+
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 /** Wochentage der 7 Tage bis einschließlich zum Check-in-Tag */
 const weekLabels = (date: string) => Array.from({ length: 7 }, (_, i) => {
@@ -87,6 +125,7 @@ function CheckInForm({ initial, onDone, cycle, notice, workouts }: { initial: Ch
           <Field label="Hunger (1–5)"><Segmented value={c.hunger} onChange={v => set('hunger', v)} options={[1, 2, 3, 4, 5].map(x => ({ value: x, label: String(x) }))} /></Field>
           <Field label="Energie (1–5)"><Segmented value={c.energy} onChange={v => set('energy', v)} options={[1, 2, 3, 4, 5].map(x => ({ value: x, label: String(x) }))} /></Field>
         </div>
+        {cycle && <Field label="Periode in dieser Woche?"><Segmented value={c.period} onChange={v => set('period', v)} options={[{ value: false, label: 'Nein' }, { value: true, label: 'Ja' }]} /></Field>}
         {cycle && <Field label="Zyklusphase"><Select value={c.cyclePhase} onChange={v => set('cyclePhase', v)} options={[
           { value: 'menstruation', label: 'Menstruation' }, { value: 'follikel', label: 'Follikelphase' }, { value: 'eisprung', label: 'Eisprung' }, { value: 'luteal', label: 'Lutealphase (2. Hälfte)' },
         ]} /></Field>}
@@ -104,9 +143,10 @@ function CheckInForm({ initial, onDone, cycle, notice, workouts }: { initial: Ch
 const addDaysIso = (iso: string, d: number) => new Date(Date.parse(iso) + d * 864e5).toISOString().slice(0, 10);
 
 /** Wochen-Bogen: Ziele der laufenden Phase + Check-in zum Ausfüllen als PDF senden */
-function SendSheet({ client, full, cfg, checkIns, workouts, onClose }: Pick<TabProps, 'client' | 'full' | 'cfg' | 'checkIns' | 'workouts'> & { onClose: () => void }) {
+function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }: Pick<TabProps, 'client' | 'full' | 'cfg' | 'checkIns' | 'workouts'> & { schedule: Schedule; onClose: () => void }) {
   const settings = useSettings();
-  const [date, setDate] = useState(addDaysIso(todayIso(), 7));
+  // Standard: nächster Termin im Rhythmus; ist der heute oder vorbei, der übernächste
+  const [date, setDate] = useState(schedule.nextDue > todayIso() ? schedule.nextDue : addDaysIso(schedule.nextDue, 7));
   const [note, setNote] = useState('');
   // Messwoche, wenn seit 25 Tagen nichts gemessen wurde (Umfänge/KFA)
   const lastMeasure = [...checkIns].reverse().find(c => c.waistCm != null || c.hipCm != null || c.bodyFatPct != null)?.date;
@@ -133,7 +173,11 @@ function SendSheet({ client, full, cfg, checkIns, workouts, onClose }: Pick<TabP
         hevy: usesHevy,
         training: withTraining ? days.map(d => ({ day: d.day, exercises: d.exercises.map(e => ({ exercise: e.exercise, target: e.targets.map(fmtTarget).join(' / '), sets: e.targets.length })) })) : undefined,
       });
-      await sharePdf(bytes, checkInFileName(client.name, date), 'Wochen-Check-in');
+      if (await sharePdf(bytes, checkInFileName(client.name, date), 'Wochen-Check-in')) {
+        const fresh = await db.clients.get(client.id);
+        if (fresh) await saveClient({ ...fresh, sheetSentFor: date > (fresh.sheetSentFor ?? '') ? date : fresh.sheetSentFor });
+        onClose();
+      }
     } finally { setBusy(false); }
   };
   return (
@@ -181,6 +225,33 @@ async function draftFromImport(r: CheckInImport, clientId: string, checkIns: Che
     byDay.set(t.day, w);
   }
   return { rec: { ...(existing ?? { id: newId(), clientId, updatedAt: 0 }), ...r.draft, date }, notice, workouts: [...byDay.values()] };
+}
+
+const FULL_DAY = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+const dayName = (iso: string) => WD[new Date(iso + 'T00:00:00Z').getUTCDay()];
+
+function RhythmBar({ client, schedule: s, editing, setEditing, onSend }: { client: TabProps['client']; schedule: Schedule; editing: boolean; setEditing: (v: boolean) => void; onSend: () => void }) {
+  const [next, setNext] = useState(s.nextDue);
+  const text = s.status === 'ueberfaellig' ? `Check-in überfällig seit ${s.overdueDays} Tag${s.overdueDays > 1 ? 'en' : ''} (${fmtDate(s.nextDue)})`
+    : s.status === 'heute' ? 'Check-in heute fällig'
+    : `Nächster Check-in: ${dayName(s.nextDue)} ${fmtDate(s.nextDue)}`;
+  const cls = s.status === 'ueberfaellig' ? 'bg-rose-50 text-rose-800' : s.status === 'heute' || s.status === 'bald' ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-700';
+  return (
+    <div className={cx('rounded-xl px-3 py-2 text-sm', cls)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span><b>{text}</b> · jeden {FULL_DAY[new Date(s.nextDue + 'T00:00:00Z').getUTCDay()]}</span>
+        <button className="text-brand-700 underline" onClick={() => { setNext(s.nextDue); setEditing(!editing); }}>{editing ? 'Schließen' : 'Rhythmus ändern'}</button>
+      </div>
+      {s.sheetMissing && <p className="mt-1">📤 Wochen-Bogen für {fmtDate(s.nextDue)} noch nicht gesendet. <button className="text-brand-700 underline" onClick={onSend}>Jetzt senden</button></p>}
+      {editing && (
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <div className="w-44"><Field label="Nächster Check-in am"><TextInput type="date" value={next} onChange={setNext} /></Field></div>
+          <Button small disabled={!next} onClick={async () => { await saveClient({ ...client, checkInAnchor: addDays(next, -7) }); setEditing(false); }}>Übernehmen</Button>
+          <p className="w-full text-xs text-slate-500">Danach geht es alle 7 Tage weiter. Ein Check-in bis 3 Tage vor oder nach dem Termin zählt für diesen Termin.</p>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const ST: Record<TargetStatus, { sym: string; cls: string; txt: string }> = {
@@ -292,6 +363,12 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
   const adherence = activePhase ? adherenceNote(weeks.filter(w => w.phase?.id === activePhase.id).map(w => ({ kcal: w.c.avgKcal, targetKcal: w.targetKcal }))) : undefined;
   const evalById = new Map(weeks.map(w => [w.c.id, w]));
   const startNew = () => setEditing({ id: newId(), clientId: client.id, date: todayIso(), updatedAt: 0 });
+  const schedule = checkInSchedule(client, checkIns, todayIso());
+  const signals = useMemo(() => checkInSignals({
+    checkIns, phases, sex: client.profile.sex, cycleTracking: client.profile.cycleTracking, bmrKcal: full.result.bmr.main.value, today: todayIso(),
+  }), [checkIns, phases, client.profile.sex, client.profile.cycleTracking, full.result.bmr.main.value]);
+  const [editRhythm, setEditRhythm] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   const apply = async () => {
     if (!activePhase || !suggestion) return;
@@ -317,12 +394,26 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" small onClick={() => setSending(s => !s)}>📤 Wochen-Bogen senden</Button>
           <Button variant="secondary" small onClick={() => fileInput.current?.click()}>📥 Check-in aus PDF</Button>
+          {checkIns.length > 0 && <Button variant="secondary" small onClick={() => setReporting(r => !r)}>📊 Monatsbericht</Button>}
           <Button small onClick={startNew}>+ Check-in</Button>
         </div>
         <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
       </div>
       {importError && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{importError}</p>}
-      {sending && <SendSheet client={client} full={full} cfg={cfg} checkIns={checkIns} workouts={workouts} onClose={() => setSending(false)} />}
+      <RhythmBar client={client} schedule={schedule} editing={editRhythm} setEditing={setEditRhythm} onSend={() => setSending(true)} />
+      {signals.length > 0 && (
+        <Card title={<>⚠️ Warnsignale <Why text="Hinweise aus den letzten Check-ins, keine Diagnose. Sie verschwinden, sobald die Werte wieder im Rahmen sind. Grenzen und Hintergründe: Methodik, Abschnitt 9." /></>}>
+          <ul className="space-y-2">
+            {signals.map(x => (
+              <li key={x.id} className={cx('rounded-xl px-3 py-2 text-sm', x.level === 'achtung' ? 'bg-rose-50 text-rose-800' : 'bg-amber-50 text-amber-900')}>
+                <b>{x.title}</b><br />{x.text}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {reporting && <ReportCard client={client} checkIns={checkIns} workouts={workouts} full={full} cfg={cfg} weeks={weeks} onClose={() => setReporting(false)} />}
+      {sending && <SendSheet client={client} full={full} cfg={cfg} checkIns={checkIns} workouts={workouts} schedule={schedule} onClose={() => setSending(false)} />}
 
       {suggestion && !dismissed && activePhase && (
         <Card className={cx(suggestion.kcalChange !== 0 ? 'ring-2 ring-amber-400' : '')}>

@@ -1,7 +1,10 @@
 import { useNavigate, Link } from 'react-router-dom';
 import { deleteClientCompletely, exportClient, saveClient } from '../../data/db';
 import { fmtDate } from '../../data/compute';
-import { Button, Card, Row, TextArea } from '../../ui/kit';
+import { Button, Card, Field, Row, TextArea, TextInput } from '../../ui/kit';
+import { deleteFrom } from '../../lib/coaching';
+import { useSettings } from '../../ui/hooks';
+import { todayIso } from '../../data/db';
 import { cardioOptions } from '../ClientForm';
 import type { TabProps } from './shared';
 import { useState } from 'react';
@@ -19,6 +22,10 @@ export default function ProfileTab({ client }: TabProps) {
   const nav = useNavigate();
   const p = client.profile;
   const [notes, setNotes] = useState(client.notes ?? '');
+  const settings = useSettings();
+  const [ending, setEnding] = useState(false);
+  const [endDate, setEndDate] = useState(todayIso());
+  const delFrom = client.endedAt ? deleteFrom(client.endedAt, settings?.retention) : undefined;
   const del = async () => {
     if (!window.confirm(`${client.name} mit ALLEN Check-ins und Phasen endgültig löschen?`)) return;
     if (window.prompt('Zur Bestätigung den Namen eintippen:') !== client.name) return alert('Name stimmt nicht, nichts gelöscht.');
@@ -50,7 +57,20 @@ export default function ProfileTab({ client }: TabProps) {
           <Row label="Vorerkrankungen" value={p.medicalConditions || '–'} />
           <Row label="Medikamente" value={p.weightAffectingMeds || '–'} />
           <Row label="Einwilligung vom" value={client.consentDate ? fmtDate(client.consentDate) : <span className="text-red-600">fehlt</span>} />
+          <Row label="Coaching" value={client.endedAt ? `beendet am ${fmtDate(client.endedAt)}` : 'läuft'} />
+          {delFrom && <p className={'mt-2 rounded-xl px-3 py-2 text-sm ' + (delFrom <= todayIso() ? 'bg-rose-50 text-rose-800' : 'bg-slate-50 text-slate-600')}>
+            {delFrom <= todayIso() ? `🗑️ Löschfrist erreicht (seit ${fmtDate(delFrom)}): Daten exportieren, falls nötig, und Klient löschen.` : `Löschung vorgesehen ab ${fmtDate(delFrom)} (Einstellungen → Löschfrist).`}
+          </p>}
+          {ending && (
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <div className="w-44"><Field label="Coaching beendet am"><TextInput type="date" value={endDate} onChange={setEndDate} /></Field></div>
+              <Button small onClick={async () => { await saveClient({ ...client, endedAt: endDate }); setEnding(false); }}>Speichern</Button>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
+            {client.endedAt
+              ? <Button small variant="secondary" onClick={() => saveClient({ ...client, endedAt: undefined })}>Coaching wieder aufnehmen</Button>
+              : <Button small variant="secondary" onClick={() => setEnding(e => !e)}>Coaching beenden</Button>}
             <Button small variant="secondary" onClick={exp}>Daten exportieren (JSON)</Button>
             <Button small variant="danger" onClick={del}>Klient komplett löschen</Button>
           </div>
