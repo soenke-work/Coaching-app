@@ -160,8 +160,7 @@ function trainingPart(workouts: WorkoutRecord[], client: ClientRecord, from: str
   for (const d of trainingOverview(ws, client.training)) {
     if (!d.active) continue;
     for (const e of d.exercises) {
-      // nicht mehr im Plan: an diesem Tag seit über 2 Wochen nicht mehr gemacht
-      if (days(e.lastStart.slice(0, 10), d.lastStart.slice(0, 10)) > 14) continue;
+      // abgesetzte Übungen (über 4 Wochen nicht mehr an diesem Tag) sind in trainingOverview schon nicht mehr enthalten
       const within = e.sessions.filter(s => inP(s.start));
       if (!within.length) continue;
       // vorher: letzte Einheit bis zum Beginn; neu dazugekommene Übungen ab ihrer ersten Einheit
@@ -337,7 +336,8 @@ function goodDirection(label: string, type: keyof typeof ORDER): -1 | 0 | 1 {
   if (down.includes(label)) return -1;
   if (up.includes(label)) return 1;
   if (label === 'Oberschenkel') return type === 'abnehmen' || type === 'allgemein' ? -1 : 1;
-  if (label === 'Gewicht') return type === 'abnehmen' || type === 'allgemein' ? -1 : type === 'rekomp' ? 0 : 1;
+  // Rekomposition enthält immer „abnehmen“: weniger Gewicht ist gewollt
+  if (label === 'Gewicht') return type === 'muskel' || type === 'zunehmen' ? 1 : -1;
   return 0;
 }
 /** kleinste Veränderung, die als echter Fortschritt zählt (darunter Messrauschen) */
@@ -365,4 +365,36 @@ export function positiveOnly(c: ReportContent, type: keyof typeof ORDER): Report
     }),
     training: tr && tr.stronger > 0 ? tr : undefined,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Vorschau für die Berichtskarte
+
+export interface ReportPreview { parts: { label: string; value: string }[]; omitted: string[]; thin: boolean }
+
+const SERIES_SHORT: Record<string, string> = { 'Gewicht (Wochenschnitt)': 'Gewicht', Taille: 'Taille' };
+
+/** Was im Bericht steht; beim Zwischenbericht zusätzlich, was weggelassen wird (Vergleich mit dem vollständigen Inhalt) */
+export function reportPreview(c: ReportContent, complete?: ReportContent): ReportPreview {
+  const parts: ReportPreview['parts'] = [];
+  if (c.achieved.length) parts.push({ label: 'Ziel erreicht', value: c.achieved.join(', ') });
+  const hl = c.highlights.filter(h => !h.endsWith(':'));
+  if (hl.length) parts.push({ label: 'Das hast du erreicht', value: `${hl.length} ${hl.length === 1 ? 'Punkt' : 'Punkte'}` });
+  if (c.rows.length) parts.push({ label: 'Körper', value: c.rows.map(r => r.label).join(', ') });
+  if (c.targets.length) parts.push({ label: 'Wochenziele', value: c.targets.map(t => c.positiveOnly ? t.label : `${t.label} ${t.reached}/${t.total}`).join(', ') });
+  if (c.phases.length) parts.push({ label: 'Phasen', value: c.phases.map(p => p.label).join(', ') });
+  const series = c.series.filter(s => s.points.length >= 2);
+  if (series.length) parts.push({ label: 'Kurven', value: series.map(s => SERIES_SHORT[s.label] ?? s.label).join(', ') });
+  if (c.training && c.training.compared > 0) parts.push({ label: 'Training', value: c.positiveOnly ? `${c.training.stronger} Übungen stärker` : `stärker bei ${c.training.stronger} von ${c.training.compared} Übungen` });
+
+  const omitted: string[] = [];
+  if (complete) {
+    const has = (xs: { label: string }[], l: string) => xs.some(x => x.label === l);
+    for (const r of complete.rows) if (!has(c.rows, r.label)) omitted.push(r.label);
+    for (const t of complete.targets) if (!has(c.targets, t.label)) omitted.push(`Wochenziel ${t.label}`);
+    for (const s of complete.series.filter(x => x.points.length >= 2)) if (!has(c.series, s.label)) omitted.push(`Kurve ${SERIES_SHORT[s.label] ?? s.label}`);
+    if (complete.training && complete.training.compared > 0 && !c.training) omitted.push('Training');
+  }
+  const thin = c.achieved.length + hl.length + c.rows.length + c.targets.length < 3;
+  return { parts, omitted, thin };
 }

@@ -3,7 +3,7 @@ import { db, saveClient, todayIso } from '../../data/db';
 import { fmtDate } from '../../data/compute';
 import { phaseConfig } from '../../lib/engine';
 import { evaluateWeeks } from '../../lib/weeks';
-import { progressReport, quarterReport, quarters, type ReportCtx } from '../../lib/reports';
+import { progressReport, quarterReport, quarters, reportPreview, type ReportCtx } from '../../lib/reports';
 import { Button, Card, Field, Segmented, Select, TextArea, Toggle } from '../../ui/kit';
 import { sharePdf } from '../../ui/IntakeButtons';
 import { useSettings } from '../../ui/hooks';
@@ -41,6 +41,12 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
   const [note, setNote] = useState('');
   const [withTraining, setWithTraining] = useState(!!client.goal?.directions?.includes('muskel'));
   const [busy, setBusy] = useState(false);
+  const preview = useMemo(() => {
+    if (!checkIns.length || (mode === 'quartal' && !q)) return undefined;
+    if (mode === 'quartal') return reportPreview(quarterReport(ctx, q!, withTraining));
+    const c = progressReport(ctx, mode, withTraining);
+    return reportPreview(c, mode === 'zwischen' ? progressReport(ctx, 'abschluss', withTraining) : undefined);
+  }, [ctx, mode, q, withTraining, checkIns.length]);
   const title = mode === 'quartal' ? 'Quartalsbericht' : mode === 'zwischen' ? 'Zwischenbericht' : 'Abschlussbericht';
 
   const send = async () => {
@@ -75,7 +81,17 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
             </Field>
           : <p className="text-sm text-slate-500">Noch kein Check-in, daher noch kein Quartal.</p>)}
         <div className="rounded-xl bg-slate-50 px-3 py-1"><Toggle checked={withTraining} onChange={setWithTraining} label="Training mit aufnehmen (stärker bei X von Y Übungen, stärkster Satz vorher und jetzt)" /></div>
-        <Field label="Dein Kommentar (steht unten im Bericht)"><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starkes Quartal: Taille −6 cm, obwohl die Waage im November stand. Nächster Fokus: …" /></Field>
+        {preview && (
+          <div className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+            <div className="mb-1 font-semibold">Vorschau: das steht im Bericht</div>
+            {preview.parts.length
+              ? <ul className="space-y-0.5">{preview.parts.map(p => <li key={p.label}><span className="text-slate-500">{p.label}:</span> {p.value}</li>)}</ul>
+              : <p className="text-slate-500">Noch keine Werte für den Bericht.</p>}
+            {preview.omitted.length > 0 && <p className="mt-2 text-slate-500"><span className="font-medium">Weggelassen, weil nicht positiv:</span> {preview.omitted.join(', ')}</p>}
+            {preview.thin && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-amber-900">Diesmal steht wenig drin. Dein Kommentar ist hier besonders wichtig.</p>}
+          </div>
+        )}
+                <Field label="Dein Kommentar (steht unten im Bericht)"><TextArea rows={4} value={note} onChange={setNote} placeholder="z. B. Starkes Quartal: Taille −6 cm, obwohl die Waage im November stand. Nächster Fokus: …" /></Field>
         <div className="flex justify-end"><Button disabled={busy || !checkIns.length || (mode === 'quartal' && !q)} onClick={send}>{busy ? 'Erstellt …' : '📊 PDF senden'}</Button></div>
       </div>
     </Card>

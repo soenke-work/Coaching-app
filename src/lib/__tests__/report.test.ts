@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateReportPdf } from '../reportPdf';
-import { goalType, progressReport, quarterDue, quarterReport, quarters, type ReportCtx } from '../reports';
+import { goalType, progressReport, quarterDue, quarterReport, quarters, reportPreview, type ReportCtx } from '../reports';
 import { evaluateWeeks } from '../weeks';
 import { defaultConfig } from '../engine/config';
 import type { CheckInRecord, ClientRecord, PhaseRecord, WorkoutRecord } from '../../data/types';
@@ -128,5 +128,19 @@ describe('Zwischen- und Abschlussbericht', () => {
     expect(a.targets.some(t => !t.ok)).toBe(true);
     expect(z.highlights).toContain('bei 1 Übung stärker geworden');
     expect(a.highlights).toContain('bei 1 von 2 Übungen stärker geworden');
+    const pv = reportPreview(z, a);
+    expect(pv.omitted).toEqual(expect.arrayContaining(['Taille', 'Magermasse', 'Kurve Taille']));
+    expect(pv.parts.find(p => p.label === 'Körper')?.value).not.toContain('Taille');
+    expect(reportPreview(a).omitted).toEqual([]);
+  });
+  it('ausgetauschte Übung erst nach 4 Wochen raus, Pause des ganzen Tages zählt nicht', () => {
+    const c = client({ directions: ['muskel'], mode: 'asap' });
+    const base = [w('2026-01-02T18:00', 'Bankdrücken', 40, 8), w('2026-01-02T18:01', 'Fliegende', 10, 10), w('2026-01-20T18:00', 'Fliegende', 12, 10)];
+    // Bankdrücken läuft weiter, Fliegende 3 Wochen nicht mehr: zählt noch
+    const three = [...base, w('2026-02-10T18:00', 'Bankdrücken', 45, 8)];
+    expect(progressReport(ctx(c, cis, three), 'abschluss', true).training?.compared).toBe(2);
+    // 5 Wochen nicht mehr: ausgetauscht, zählt im Bericht nicht
+    const five = [...base, w('2026-02-24T18:00', 'Bankdrücken', 45, 8)];
+    expect(progressReport(ctx(c, cis, five), 'abschluss', true).training?.compared).toBe(1);
   });
 });

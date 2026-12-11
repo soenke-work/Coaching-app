@@ -99,3 +99,16 @@ describe('Progression', () => {
     expect(parseSetText('')).toBeUndefined();
   });
 });
+
+describe('Übungen bleiben im Plan', () => {
+  const wk = (start: string, exs: string[]): WorkoutRecord => ({ id: start, clientId: 'k', key: start, day: 'Push', start, source: 'hevy', updatedAt: 0,
+    sets: exs.map(e => ({ exercise: e, set: 0, type: 'normal' as const, kg: 20, reps: 8 })) });
+  const names = (ws: WorkoutRecord[]) => trainingOverview(ws)[0].exercises.map(e => e.exercise).sort();
+  it('zweimal ausgelassen: bleibt; über 4 Wochen nicht gemacht: abgesetzt; Pause ändert nichts', () => {
+    const base = [wk('2026-01-01T18:00', ['Bank', 'Fliegende']), wk('2026-01-08T18:00', ['Bank']), wk('2026-01-15T18:00', ['Bank'])];
+    expect(names(base)).toEqual(['Bank', 'Fliegende']);
+    expect(names([...base, wk('2026-02-05T18:00', ['Bank'])])).toEqual(['Bank']);
+    // 6 Wochen krank, danach wieder normal: alles noch da
+    expect(names([wk('2026-01-01T18:00', ['Bank', 'Fliegende']), wk('2026-02-12T18:00', ['Bank', 'Fliegende'])])).toEqual(['Bank', 'Fliegende']);
+  });
+});

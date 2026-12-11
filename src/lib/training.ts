@@ -7,6 +7,8 @@ import type { TrainingSettings, WorkoutRecord } from '../data/types';
 export const DEFAULT_REPS: [number, number] = [6, 10];
 /** Trainingstage, deren letztes Training länger als so viele Tage vor dem neuesten Training liegt, gelten als früherer Plan */
 export const ACTIVE_DAYS = 35;
+/** Übung gilt als abgesetzt, wenn sie an ihrem Trainingstag so lange nicht mehr gemacht wurde (gemessen an der letzten Einheit des Tages) */
+export const DROPPED_DAYS = 28;
 
 export interface SetResult { kg?: number; reps?: number }
 export interface SetTarget {
@@ -87,12 +89,14 @@ export function trainingOverview(workouts: WorkoutRecord[], settings?: TrainingS
   const days: TrainingDay[] = [];
   for (const [day, list] of byDay) {
     const lastW = list[list.length - 1];
-    // Übungen der letzten Einheit, dazu ausgelassene aus der vorletzten (wenn innerhalb von 14 Tagen)
+    // Übungen der letzten Einheit, dazu alle, die an diesem Tag in den 4 Wochen davor gemacht wurden
+    // (ausgelassen, z. B. wegen Schmerzen, ist nicht abgesetzt; eine Pause des ganzen Tages ändert nichts)
     const names: string[] = [];
-    const add = (w: WorkoutRecord) => { for (const s of w.sets) if (!names.includes(s.exercise) && workingSets(w, s.exercise).length) names.push(s.exercise); };
-    add(lastW);
-    const prevW = list[list.length - 2];
-    if (prevW && Date.parse(lastW.start.slice(0, 10)) - Date.parse(prevW.start.slice(0, 10)) <= 14 * 864e5) add(prevW);
+    const lastT = Date.parse(lastW.start.slice(0, 10));
+    for (const w of [...list].reverse()) {
+      if (lastT - Date.parse(w.start.slice(0, 10)) > DROPPED_DAYS * 864e5) break;
+      for (const s of w.sets) if (!names.includes(s.exercise) && workingSets(w, s.exercise).length) names.push(s.exercise);
+    }
     const exercises = names.map((exercise): ExerciseProgress => {
       const sessions = list.map(w => ({ start: w.start, sets: workingSets(w, exercise) })).filter(x => x.sets.length)
         .map(x => ({ ...x, score: Math.max(...x.sets.map(setScore)) }));
