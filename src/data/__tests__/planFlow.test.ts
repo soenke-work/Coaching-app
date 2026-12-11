@@ -57,3 +57,25 @@ describe('Plan im Alltag: Start, KFA-Schätzung, Phasenwechsel', () => {
     expect(f.phaseDue).toBeUndefined();
   });
 });
+
+describe('Endpunkt und Fortschritt seit Planstart', () => {
+  const lean = (g: object) => client({ directions: ['muskel'], mode: 'monate', months: 6, ...g } as ClientRecord['goal']);
+  it('Ende bei KFA: Plan endet mit Abschluss-Cut auf den Endpunkt', () => {
+    const f = computeAll({ ...lean({ endMode: 'kfa', endBfPct: 11 }), profile: { ...lean({}).profile, bodyFatPct: 12, weightKg: 80 } }, [], [], defaultConfig, today);
+    const tl = f.goal!.timeline;
+    expect(tl[tl.length - 1].label).toBe('Abschluss-Cut');
+    expect(f.goal!.end.bfPct).toBeLessThanOrEqual(11.1);
+    expect(f.goal!.totalWeeks).toBeLessThanOrEqual(27);
+  });
+  it('ohne Endpunkt: Hinweis, wo der Plan landet', () => {
+    const f = computeAll({ ...lean({}), profile: { ...lean({}).profile, bodyFatPct: 12, weightKg: 80 } }, [], [], defaultConfig, today);
+    expect(f.goal!.endHint).toMatch(/endet bei ca\./);
+  });
+  it('Muskelziel zählt ab Planstart: schon Erreichtes wird abgezogen', () => {
+    const goal = { directions: ['muskel'], muscleMode: 'kg', muscleKg: 3, mode: 'asap', startedAt: '2026-01-05', startWeightKg: 80, startBfPct: 12 } as ClientRecord['goal'];
+    // fettfreie Masse 70,4 → 73,6 kg: +3,2 kg → Ziel erreicht
+    const f = computeAll({ ...client(goal), profile: { ...client(goal).profile, weightKg: 80, bodyFatPct: 12 } },
+      [ci('2026-03-15', 84, 12.4)], [], defaultConfig, today);
+    expect(f.goal!.timeline.length).toBe(0);
+  });
+});

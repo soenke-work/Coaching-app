@@ -4,8 +4,13 @@ export const ex = (label: string, value: number, unit: string, why: string): Exp
 
 export const roundTo = (v: number, step: number) => Math.round(v / step) * step;
 export const round1 = (v: number) => Math.round(v * 10) / 10;
-export const fmt = (v: number, digits = 0) =>
-  v.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const formatters = new Map<number, Intl.NumberFormat>();
+/** Zahl deutsch formatieren (Formatierer zwischengespeichert: toLocaleString ist in Schleifen sehr langsam) */
+export const fmt = (v: number, digits = 0) => {
+  let f = formatters.get(digits);
+  if (!f) { f = new Intl.NumberFormat('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits }); formatters.set(digits, f); }
+  return f.format(v);
+};
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** Alter in vollen Jahren zum Stichtag */

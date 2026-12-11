@@ -77,11 +77,18 @@ export interface GoalSettings {
   months?: number;
   eventDate?: string;
   eventName?: string;
+  /** Endpunkt beim Aufbau: wie es kommt, bis KFA oder bis Gewicht (Abschluss-Cut) */
+  endMode?: 'offen' | 'kfa' | 'kg';
+  endBfPct?: number;
+  endWeightKg?: number;
   wishes?: Wish[];
   /** vom Coach gewählter Weg (sonst Empfehlung) */
   strategy?: string;
   /** Start des Plans (erste aus dem Plan gestartete Phase): Zeiträume zählen ab hier */
   startedAt?: string;
+  /** Stand beim Planstart: Ziele in kg zählen ab hier */
+  startWeightKg?: number;
+  startBfPct?: number;
   /** altes Format (vor Kombi-Zielen) */
   type?: 'muskel' | 'gewicht_zu' | 'gewicht_ab' | 'kfa';
   amountKg?: number;

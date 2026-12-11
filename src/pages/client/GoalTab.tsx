@@ -103,10 +103,11 @@ export function GoalHero({ plan, goal, action, showCost = true }: { plan: GoalPl
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <Stat accent label={plan.horizon ? 'Zeitraum' : 'Dauer'} value={months(plan.totalWeeks)} unit="Monate" sub={`${plan.totalWeeks} Wochen · bis ${fmtDate(addWeeks(plan.totalWeeks))}`} />
         <Stat label="Gewicht am Ende" value={n1(plan.end.weightKg)} unit="kg" sub={start ? `${signed(plan.end.weightKg - start.weightKg)} kg` : undefined} />
-        <Stat label="KFA am Ende" value={n1(plan.end.bfPct)} unit="%" sub={plan.bfEstimated ? 'Start-KFA geschätzt' : `höchstens ${n1(plan.end.maxBfPct)} % unterwegs`} />
+        <Stat label="KFA am Ende" value={n1(plan.end.bfPct)} unit="%" sub={[plan.endTarget?.bfPct != null && `Ziel ${n1(plan.endTarget.bfPct)} % (Abschluss-Cut)`, plan.endTarget?.weightKg != null && `Ziel ${n1(plan.endTarget.weightKg)} kg (Abschluss-Cut)`, plan.bfEstimated ? 'Start-KFA geschätzt' : `höchstens ${n1(plan.end.maxBfPct)} % unterwegs`].filter(Boolean).join(' · ')} />
         <Stat label="Muskeln" value={signed(plan.end.muscleKg)} unit="kg" />
         <Stat label="Fettmasse" value={signed(plan.end.fatChangeKg)} unit="kg" sub={plan.end.fatGainedKg > 0.4 ? `zwischendurch +${n1(plan.end.fatGainedKg)} kg aufgebaut, in Cuts wieder runter` : undefined} />
       </div>
+      {plan.endHint && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">📍 {plan.endHint}</p>}
       {showCost && plan.wishCost && <p className="mt-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-sky-200">💡 {plan.wishCost}</p>}
     </Card>
   );

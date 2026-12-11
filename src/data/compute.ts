@@ -153,7 +153,7 @@ export function computeAll(
         noHardCut: !!(client.profile.eatingDisorderHistory || client.profile.pregnantOrBreastfeeding),
         activeRole: planPhase?.planRole,
         weeksInDeficit: deficitRole ? Math.floor(weeksBetween(planPhase!.startDate, todayIso)) : 0,
-      }, { ...toGoalInput(g, weeks), horizonWeeks: Math.max(1, horizonWeeks) }, cfg);
+      }, { ...progressAdjusted(toGoalInput(g, weeks), g, input.weightKg, bfForPlan), horizonWeeks: Math.max(1, horizonWeeks) }, cfg);
       // offener Zeitraum (12 Monate) seit Planstart abgelaufen
       if (goal.horizon && g.mode === 'asap' && horizonWeeks <= 0.5) { goal = undefined; goalExpired = true; }
     }
@@ -172,7 +172,9 @@ export function computeAll(
         const bfTxt = planBf ? `KFA ${planBf.estimated ? 'geschätzt ' : ''}${fmt(planBf.value, 1)} %` : '';
         if (!seg || !nut) phaseDue = { reason: `Ziel erreicht (${fmt(input.weightKg, 1)} kg${bfTxt ? `, ${bfTxt}` : ''}).` };
         else if (nut.phaseId !== planPhase.phase) {
-          const why = seg.role !== planPhase.planRole
+          const why = seg.label === 'Abschluss-Cut' && planPhase.planLabel !== 'Abschluss-Cut'
+            ? `Zeit für den Abschluss-Cut, damit der Endpunkt${goal.endTarget?.bfPct != null ? ` (${fmt(goal.endTarget.bfPct)} % KFA)` : goal.endTarget?.weightKg != null ? ` (${fmt(goal.endTarget.weightKg, 1)} kg)` : ''} rechtzeitig erreicht ist`
+            : seg.role !== planPhase.planRole
             ? planPhase.planRole === 'aufbau' && seg.role === 'mini_cut' ? `KFA-Obergrenze erreicht (${bfTxt})`
               : planPhase.planRole === 'mini_cut' ? `Mini-Cut fertig (${bfTxt})`
                 : planPhase.planRole === 'cut' ? `Abnehm-Ziel erreicht (${bfTxt || `${fmt(input.weightKg, 1)} kg`})`
@@ -204,6 +206,23 @@ export function normalizeGoal(goal: GoalSettings): GoalSettings {
   return { ...n, directions: [] };
 }
 
+/**
+ * Laufender Plan: Ziele in kg zählen ab dem Planstart. Bereits Erreichtes wird abgezogen
+ * (Muskeln über die Änderung der fettfreien Masse), sonst finge der Plan bei jedem Check-in von vorn an.
+ */
+export function progressAdjusted(gi: GoalInput, g: GoalSettings, weightKg: number, bfPct?: number): GoalInput {
+  if (!g.startedAt || g.startWeightKg == null) return gi;
+  const DONE = 0.01; // „erreicht“: winziger Rest, damit das Ziel als Zahl bestehen bleibt
+  const out: GoalInput = { ...gi };
+  if (gi.muscle?.kg != null && g.startBfPct != null && bfPct != null) {
+    const gained = weightKg * (1 - bfPct / 100) - g.startWeightKg * (1 - g.startBfPct / 100);
+    out.muscle = { kg: Math.max(DONE, gi.muscle.kg - Math.max(0, gained)) };
+  }
+  if (gi.gain?.kg != null) out.gain = { kg: Math.max(DONE, g.startWeightKg + gi.gain.kg - weightKg) };
+  if (gi.loss?.kg != null) out.loss = { kg: Math.max(DONE, weightKg - (g.startWeightKg - gi.loss.kg)) };
+  return out;
+}
+
 export function toGoalInput(g: GoalSettings, weeks?: number): GoalInput {
   const d = new Set(g.directions ?? []);
   return {
@@ -215,6 +234,8 @@ export function toGoalInput(g: GoalSettings, weeks?: number): GoalInput {
       : undefined,
     wishes: g.wishes,
     strategy: g.strategy,
+    end: (d.has('muskel') || d.has('zunehmen')) && g.endMode === 'kfa' && g.endBfPct ? { bfPct: g.endBfPct }
+      : (d.has('muskel') || d.has('zunehmen')) && g.endMode === 'kg' && g.endWeightKg ? { weightKg: g.endWeightKg } : undefined,
   };
 }
 

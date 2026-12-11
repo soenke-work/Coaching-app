@@ -30,6 +30,8 @@ export interface GoalInput {
   wishes?: Wish[];
   /** vom Coach gewählte Strategie (Name), sonst Empfehlung */
   strategy?: string;
+  /** Gewünschter Endpunkt beim Aufbau: Abschluss-Cut bis zu diesem KFA bzw. Gewicht */
+  end?: { bfPct?: number; weightKg?: number };
   /** Planungszeitraum, wenn der Aufbau offen ist (Standard 52 Wochen; bei laufendem Plan die Restwochen) */
   horizonWeeks?: number;
 }
@@ -106,6 +108,10 @@ export interface GoalPlan {
   overridden: boolean;
   /** Was die Wünsche kosten (nur für den Coach) */
   wishCost?: string;
+  /** ohne Endpunkt: wo der Plan landet und was ein Abschluss-Cut kosten würde */
+  endHint?: string;
+  /** gesetzter Endpunkt (für die Anzeige) */
+  endTarget?: { bfPct?: number; weightKg?: number };
   warnings: string[];
   bfEstimated: boolean;
 }
@@ -167,6 +173,8 @@ class Sim {
   /** Woche, in der das Abnehm-Ziel erstmals erreicht war (Zeitraum-Planung) */
   lossHitWeek?: number;
   lossCheck?: () => boolean;
+  /** Woche, ab der der Abschluss-Cut läuft */
+  finalCutFrom?: number;
   timeline: PlanSegment[] = [];
   series: SeriesPoint[] = [];
   weeksInDeficit = 0;
@@ -219,8 +227,10 @@ class Sim {
     if (this.lossHitWeek == null && this.lossCheck?.()) this.lossHitWeek = this.week;
     this.point();
     const last = this.timeline[this.timeline.length - 1];
-    if (last && (last.phase === phase || role === 'mini_cut') && last.role === role && last.label === label && last.startWeek + last.weeks === this.week - 1) {
-      if (role === 'mini_cut') last.phase = phase;
+    const mergeAny = role === 'mini_cut' || label === 'Abschluss-Cut';
+    if (last && (last.phase === phase || mergeAny) && last.role === role && last.label === label && last.startWeek + last.weeks === this.week - 1) {
+      // zusammengefasste Cuts: Phase (Protein/Tempo-Stufe) nach dem mittleren Tempo
+      if (mergeAny) last.phase = cutPhaseFor(Math.abs(((this.weight - last.startWeight) / last.startWeight / (last.weeks + 1)) * 100));
       last.kcalDelta = (last.kcalDelta * last.weeks + kcalDelta) / (last.weeks + 1);
       last.weeks++; last.endWeight = this.weight; last.endBf = this.bf;
       last.ratePct = ((last.endWeight - last.startWeight) / last.startWeight / last.weeks) * 100;
@@ -259,7 +269,8 @@ class Sim {
     this.muscle += gain - loss * (leanFrac - p.leanLossBase);
     this.weeksInDeficit++;
     const phase = cutPhaseFor(ratePct);
-    this.record(phase, role, role === 'mini_cut' ? 'Mini-Cut' : phaseConfig(phase, cfg).label, sw, sb, -deficit);
+    const final = role === 'cut' && this.finalCutFrom != null;
+    this.record(phase, role, role === 'mini_cut' ? 'Mini-Cut' : final ? 'Abschluss-Cut' : phaseConfig(phase, cfg).label, sw, sb, -deficit);
   }
 
   recomp() {
@@ -305,7 +316,13 @@ interface Targets { muscle?: number; lossW?: number; lossBf?: number; gainW?: nu
 interface Ctx {
   c: GoalClient; bf: number; realBf: boolean; cfg: EngineConfig; wishes: Set<Wish>;
   t: Targets; maxWeek: number; horizon: boolean; paced: boolean;
+  /** Endpunkt (Abschluss-Cut) */
+  end?: { bf?: number; w?: number };
+  /** Zeitraum fest (Zeitraum-Modus oder Termin): Abschluss-Cut muss bis maxWeek fertig sein */
+  fixed: boolean;
 }
+
+const endDone = (s: Sim, x: Ctx) => !x.end || ((x.end.bf == null || s.bf <= x.end.bf + 0.05) && (x.end.w == null || s.weight <= x.end.w + 0.05));
 
 const hasNumeric = (t: Targets) => t.muscle != null || t.lossW != null || t.lossBf != null || t.gainW != null;
 const hasLoss = (t: Targets) => t.lossW != null || t.lossBf != null;
@@ -313,7 +330,7 @@ const lossDone = (s: Sim, t: Targets) => (t.lossW == null || s.weight <= t.lossW
 const buildDone = (s: Sim, t: Targets) => (t.muscle == null || s.muscle >= t.muscle - 0.05) && (t.gainW == null || s.weight >= t.gainW - 0.05);
 const allDone = (s: Sim, t: Targets) => hasNumeric(t) && lossDone(s, t) && buildDone(s, t);
 /** Ziel im Sinne der Planung erreicht: im Zeitraum-Modus zählt, ob das Abnehm-Ziel unterwegs erreicht wurde */
-const reachedGoal = (s: Sim, x: Ctx) => x.horizon ? (!hasLoss(x.t) || s.lossHitWeek != null) : allDone(s, x.t);
+const reachedGoal = (s: Sim, x: Ctx) => (x.horizon ? (!hasLoss(x.t) || s.lossHitWeek != null) : allDone(s, x.t)) && endDone(s, x);
 const finished = (s: Sim, x: Ctx) => !x.horizon && allDone(s, x.t);
 
 function corridor(st: Strategy, x: Ctx) {
@@ -322,7 +339,7 @@ function corridor(st: Strategy, x: Ctx) {
   return { ceiling: k.ceiling[x.c.sex], floor: k.floor[x.c.sex] };
 }
 
-function run(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false) {
+function run(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false, buildUntil?: number) {
   const s = new Sim(x.c, x.bf, x.cfg, rate, x.realBf);
   s.weeksInDeficit = x.c.weeksInDeficit ?? 0;
   const { t, maxWeek, wishes } = x;
@@ -360,7 +377,8 @@ function run(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false) {
     while (s.week < until && s.bf > ceiling && !finished(s, x)) s.recomp();
   }
 
-  while (s.week < maxWeek && !finished(s, x)) {
+  const stopAt = buildUntil ?? maxWeek;
+  while (s.week < stopAt && !finished(s, x)) {
     if (st.kind === 'recomp') {
       if (!x.horizon && (buildDone(s, t) && !lossDone(s, t) || s.week >= 104)) s.cut('cut', () => lossDone(s, t), maxWeek, wishes, pace, aboveAlpert);
       else s.recomp();
@@ -387,6 +405,11 @@ function run(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false) {
     stall = s.muscle - before < 0.002 && t.gainW == null ? stall + 1 : 0;
     if (stall > 8) break; // natürliches Limit
   }
+  // Abschluss-Cut auf den gewünschten Endpunkt
+  if (x.end && !endDone(s, x)) {
+    s.finalCutFrom = s.week;
+    s.cut('cut', () => endDone(s, x), x.fixed ? maxWeek : x.cfg.plan.maxWeeks, wishes, undefined, aboveAlpert);
+  }
   annotate(s, x, ceiling, floor);
   return s;
 }
@@ -397,6 +420,15 @@ function annotate(s: Sim, x: Ctx, ceiling: number, floor: number) {
   tl.forEach((seg, i) => {
     seg.kcalDelta = Math.round(seg.kcalDelta / 10) * 10;
     const next = tl[i + 1];
+    if (s.finalCutFrom != null && seg.startWeek >= s.finalCutFrom && seg.role === 'cut') {
+      const e = x.end!;
+      seg.until = next ? 'Tempo sinkt mit dem KFA' : `Endpunkt ${e.bf != null ? `ca. ${fmt(e.bf)} % KFA` : ''}${e.bf != null && e.w != null ? ' / ' : ''}${e.w != null ? `${fmt(e.w, 1)} kg` : ''} erreicht`;
+      return;
+    }
+    if (s.finalCutFrom != null && next && next.startWeek >= s.finalCutFrom && next.role === 'cut' && seg.role !== 'cut') {
+      seg.until = 'dann Abschluss-Cut';
+      return;
+    }
     if (!next) seg.until = finished(s, x) ? 'Ziel erreicht' : x.horizon || !x.paced ? 'Ende des Zeitraums' : 'Termin';
     else if (seg.role === 'aufbau' && (next.role === 'mini_cut' || next.role === 'rekomp')) seg.until = `bis KFA ca. ${fmt(ceiling)} %`;
     else if (seg.role === 'mini_cut' && next.role !== 'mini_cut') seg.until = `zurück auf ca. ${fmt(floor)} % KFA`;
@@ -451,8 +483,30 @@ function score(s: Sim, st: Strategy, x: Ctx) {
 interface Run { st: Strategy; s: Sim; sc: number }
 interface Solved { best: Run; runs: Run[]; recommended: Run; overridden: boolean }
 
+/**
+ * Lauf mit Endpunkt bei festem Zeitraum: Aufbau so früh beenden, dass der Abschluss-Cut genau bis zum Ende fertig ist.
+ */
+function runEnd(st: Strategy, x: Ctx, rate: Rate = 'mid', aboveAlpert = false) {
+  const first = run(st, x, rate, aboveAlpert);
+  if (!x.end || !x.fixed || endDone(first, x)) return first;
+  const at = (k: number) => run(st, x, rate, aboveAlpert, x.maxWeek - k);
+  // Startschätzung aus dem Abstand zum Endpunkt (ca. 0,6 %-Pkt. KFA bzw. 0,7 % KG pro Woche), dann verdoppeln und halbieren
+  const gapBf = x.end.bf != null ? (first.bf - x.end.bf) / 0.6 : 0;
+  const gapW = x.end.w != null ? ((first.weight - x.end.w) / first.weight) * 100 / 0.7 : 0;
+  let lo = 0, hi = Math.min(x.maxWeek, Math.max(1, Math.round(Math.max(gapBf, gapW))));
+  let hiRun = at(hi);
+  while (!endDone(hiRun, x) && hi < x.maxWeek) { lo = hi; hi = Math.min(x.maxWeek, hi * 2); hiRun = at(hi); }
+  if (!endDone(hiRun, x)) return hiRun;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    const r = at(mid);
+    if (endDone(r, x)) { hi = mid; hiRun = r; } else lo = mid;
+  }
+  return hiRun;
+}
+
 function solve(x: Ctx, override?: string, aboveAlpert = false): Solved {
-  const runs = candidates(x).map(st => { const s = run(st, x, 'mid', aboveAlpert); return { st, s, sc: score(s, st, x) }; });
+  const runs = candidates(x).map(st => { const s = runEnd(st, x, 'mid', aboveAlpert); return { st, s, sc: score(s, st, x) }; });
   runs.sort((a, b) => a.sc - b.sc);
   const recommended = runs[0];
   const ov = override ? runs.find(r => r.st.name === override) : undefined;
@@ -491,7 +545,9 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   const horizon = !hasNumeric(t) || openBuild;
   const maxWeek = asap ? (horizon ? Math.max(1, Math.round(g.horizonWeeks ?? p.horizonWeeks)) : p.maxWeeks) : Math.max(1, Math.round(g.weeks!));
   const paced = !asap && !g.muscle && !g.gain;
-  const x: Ctx = { c, bf, realBf: !bfEstimated, cfg, wishes, t, maxWeek, horizon, paced };
+  const buildGoal = g.muscle != null || g.gain != null;
+  const end = buildGoal && g.end && (g.end.bfPct || g.end.weightKg) ? { bf: g.end.bfPct || undefined, w: g.end.weightKg || undefined } : undefined;
+  const x: Ctx = { c, bf, realBf: !bfEstimated, cfg, wishes, t, maxWeek, horizon, paced, end, fixed: horizon || !asap };
 
   let solved = solve(x, g.strategy);
   let aboveAlpert = false;
@@ -526,8 +582,8 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
 
   // Spanne je nach Veranlagung (nur wenn Muskeln eine Rolle spielen)
   const muscleRelevant = g.muscle != null || g.gain != null;
-  const lo = muscleRelevant ? run(best.st, x, 'max', aboveAlpert) : undefined;
-  const hi = muscleRelevant ? run(best.st, x, 'min', aboveAlpert) : undefined;
+  const lo = muscleRelevant ? runEnd(best.st, x, 'max', aboveAlpert) : undefined;
+  const hi = muscleRelevant ? runEnd(best.st, x, 'min', aboveAlpert) : undefined;
 
   if (horizon) {
     headline = `In ${mo(maxWeek)} Monaten realistisch: ca. ${signed(s.muscle)} kg Muskeln, Gewicht ${signed(s.weight - c.weightKg)} kg, KFA ${fmt(bf, 1)} → ${fmt(s.bf, 1)} %.`;
@@ -568,6 +624,24 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
       if (g.muscle) got.push(`${fmt(s.muscle, 1)} kg Muskeln`);
       if (g.loss || g.gain) got.push(`Gewicht ${signed(s.weight - c.weightKg)} kg, KFA ${fmt(s.bf, 1)} %`);
       alternatives.push(`In ${fmt(months, 1)} Monaten realistisch: ${got.join(', ')}.`);
+    }
+  }
+
+  if (end && reached) headline = headline.replace(/\.$/, '') + ` – inkl. Abschluss-Cut, Ende bei ca. ${fmt(s.bf, 1)} % KFA / ${fmt(s.weight, 1)} kg.`;
+  else if (end && !reached && ampel === 'gruen') { ampel = 'gelb'; warnings.push(`Endpunkt (${end.bf != null ? `${fmt(end.bf)} % KFA` : `${fmt(end.w!, 1)} kg`}) wird im Zeitraum nicht ganz erreicht: Ende bei ca. ${fmt(s.bf, 1)} % / ${fmt(s.weight, 1)} kg.`); }
+
+  // ohne Endpunkt: zeigen, wo der Plan landet und was ein Abschluss-Cut kosten würde
+  let endHint: string | undefined;
+  if (buildGoal && !end && best.st.kind !== 'cut' && !overridden) {
+    const { floor } = corridor(best.st, x);
+    if (s.bf > floor + 1) {
+      const alt = runEnd(best.st, { ...x, end: { bf: floor } }, 'mid', aboveAlpert);
+      const bits: string[] = [];
+      if (x.fixed) {
+        const dm = alt.muscle - s.muscle;
+        bits.push(Math.abs(dm) >= 0.1 ? `${signed(dm)} kg Muskeln im gleichen Zeitraum` : 'kaum weniger Muskeln');
+      } else bits.push(`ca. +${fmt(alt.week - s.week)} Wochen`);
+      endHint = `Der Plan endet bei ca. ${fmt(s.bf, 1)} % KFA. Mit Abschluss-Cut auf ca. ${fmt(floor)} %: ${bits.join(', ')}. Endpunkt im Ziel unter „Ende bei“ festlegen.`;
     }
   }
 
@@ -616,7 +690,8 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   }));
 
   return {
-    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, horizon, strategies, wishCost,
+    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, horizon, strategies, wishCost, endHint,
+    endTarget: end ? { bfPct: end.bf, weightKg: end.w } : undefined,
     chosen: best.st.name, overridden,
     timeline: s.timeline.map(seg => ({ ...seg, startWeight: round1(seg.startWeight), endWeight: round1(seg.endWeight), startBf: round1(seg.startBf), endBf: round1(seg.endBf) })),
     series: s.series, totalWeeks: s.week,

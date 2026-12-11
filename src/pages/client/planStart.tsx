@@ -42,7 +42,13 @@ export async function startPlanSegment(opts: {
   await savePhase(rec);
   if (client.goal && opts.planned !== false) {
     const g = normalizeGoal(client.goal);
-    await saveClient({ ...client, goal: { ...g, strategy: strategy ?? g.strategy ?? full.goal?.chosen, startedAt: g.startedAt ?? today } });
+    const first = !g.startedAt;
+    await saveClient({ ...client, goal: {
+      ...g, strategy: strategy ?? g.strategy ?? full.goal?.chosen,
+      startedAt: g.startedAt ?? today,
+      startWeightKg: first ? cur.weightKg : g.startWeightKg,
+      startBfPct: first ? full.planBf?.value ?? cur.bodyFatPct : g.startBfPct,
+    } });
   }
   return true;
 }

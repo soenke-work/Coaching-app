@@ -34,7 +34,7 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
   const g: GoalSettings = goal ?? { mode: 'asap', directions: [] };
   const dirs = new Set(g.directions ?? []);
   const up = (patch: Partial<GoalSettings>) => {
-    const n = { ...g, ...patch, strategy: undefined, startedAt: undefined };
+    const n = { ...g, ...patch, strategy: undefined, startedAt: undefined, startWeightKg: undefined, startBfPct: undefined };
     onChange(n.directions?.length ? n : undefined);
   };
   const toggleDir = (d: GoalDirection) => {
@@ -92,6 +92,18 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
             <Field label="Zunehmen" group>
               <Segmented value={g.gainMode ?? 'offen'} onChange={v => up({ gainMode: v })} options={[{ value: 'offen', label: 'Offen' }, { value: 'kg', label: 'Bestimmte Menge' }]} />
               {g.gainMode === 'kg' && <div className="mt-2 max-w-48"><NumInput value={g.gainKg} onChange={v => up({ gainKg: v })} unit="kg" /></div>}
+            </Field>
+          )}
+          {(dirs.has('muskel') || dirs.has('zunehmen')) && (
+            <Field label="Ende bei" group>
+              <Segmented value={g.endMode ?? 'offen'} onChange={v => up({ endMode: v })} options={[{ value: 'offen', label: 'Wie es kommt' }, { value: 'kfa', label: 'KFA' }, { value: 'kg', label: 'Gewicht' }]} />
+              {g.endMode === 'kfa' && <div className="mt-2 max-w-48"><NumInput value={g.endBfPct} onChange={v => up({ endBfPct: v })} unit="% KFA" /></div>}
+              {g.endMode === 'kg' && <div className="mt-2 max-w-48"><NumInput value={g.endWeightKg} onChange={v => up({ endWeightKg: v })} unit="kg" /></div>}
+              <p className="mt-2 text-xs text-slate-500">
+                {g.endMode === 'kfa' || g.endMode === 'kg'
+                  ? 'Die App plant am Ende einen Abschluss-Cut ein, damit der Endpunkt erreicht ist (bei festem Zeitraum genau zum Ende).'
+                  : `Der Plan endet dort, wo er gerade ist (beim Lean Bulk bis ca. ${defaultConfig.plan.corridor.lean.ceiling[sex ?? 'm']} % KFA). Für ein Ende in Form z. B. ${defaultConfig.plan.corridor.lean.floor[sex ?? 'm']} % KFA eintragen.`}
+              </p>
             </Field>
           )}
         </Step>
