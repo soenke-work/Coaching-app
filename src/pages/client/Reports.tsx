@@ -3,6 +3,7 @@ import { db, saveClient, todayIso } from '../../data/db';
 import { fmtDate } from '../../data/compute';
 import { phaseConfig } from '../../lib/engine';
 import { evaluateWeeks } from '../../lib/weeks';
+import { stepTargetAt } from '../../lib/steps';
 import { progressReport, quarterReport, quarters, reportPreview, type ReportCtx } from '../../lib/reports';
 import { Card, Field, Segmented, Select, TextArea, Toggle } from '../../ui/kit';
 import { PdfShareButton } from '../../ui/PdfShare';
@@ -19,14 +20,14 @@ const INFO: Record<ReportMode, string> = {
 
 export function useReportCtx({ client, checkIns, phases, workouts, full, cfg }: Pick<TabProps, 'client' | 'checkIns' | 'phases' | 'workouts' | 'full' | 'cfg'>): ReportCtx {
   return useMemo(() => {
-    const stepsFor = (id: Parameters<typeof phaseConfig>[0]) => full.result.phases[id]?.split.steps;
+    const stepsAt = (d: string) => stepTargetAt(full.steps, d, cfg);
     return {
       client, checkIns, phases, workouts,
-      weeks: evaluateWeeks(checkIns, phases, stepsFor, client.profile.strengthSessionsPerWeek, cfg),
-      hasSteps: p => !!stepsFor(p.phase),
+      weeks: evaluateWeeks(checkIns, phases, stepsAt, client.profile.strengthSessionsPerWeek, cfg),
+      hasSteps: () => true,
       phaseLabel: p => p.planLabel ?? phaseConfig(p.phase, cfg).label,
     };
-  }, [client, checkIns, phases, workouts, full.result, cfg]);
+  }, [client, checkIns, phases, workouts, full.steps, cfg]);
 }
 
 export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases' | 'workouts' | 'full' | 'cfg'> & { mode?: ReportMode; onClose: () => void }) {

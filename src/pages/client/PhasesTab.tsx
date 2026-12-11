@@ -36,7 +36,7 @@ export default function PhasesTab({ phases, full, cfg, client }: TabProps) {
               <div className="mt-4 text-sm font-medium">Anpassungen</div>
               {a.adjustments.length === 0 ? <p className="text-sm text-slate-500">Keine.</p> : (
                 <ul className="mt-1 space-y-2 text-sm">
-                  {a.adjustments.map((x, i) => <li key={i} className="rounded-lg bg-slate-50 p-2"><b>{fmtDate(x.date)}: {x.kcalChange > 0 ? '+' : ''}{x.kcalChange} kcal</b><br /><span className="text-slate-600">{x.reason}</span></li>)}
+                  {a.adjustments.map((x, i) => <li key={i} className="rounded-lg bg-slate-50 p-2"><b>{fmtDate(x.date)}: {x.kcalChange === 0 ? 'kcal unverändert' : `${x.kcalChange > 0 ? '+' : ''}${x.kcalChange} kcal`}</b><br /><span className="text-slate-600">{x.reason}</span></li>)}
                 </ul>
               )}
               {a.phase.endsWith('_cut') && daysBetween(a.startDate, todayIso()) / 7 >= cfg.plan.dietBreak.afterWeeks &&

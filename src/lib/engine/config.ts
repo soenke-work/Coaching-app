@@ -259,10 +259,8 @@ export const defaultConfig = {
     } as Record<Experience, { min: number; max: number }>,
   },
 
-  steps: {
-    harter_cut: 11000, normaler_cut: 10000, leichter_cut: 9000,
-    erhalt: 8000, rekomp: 9000, lean_bulk: 8000, bulk: 7000,
-  } as Record<PhaseId, number>,
+  /** Persönliches Schritt-Ziel [Praxis]: mindestens min; wer mehr macht, behält seinen Wert; darunter schrittweise steigern */
+  stepGoal: { min: 10000, rampPerWeek: 1000, round: 500 },
 
   /** Rundung der Anzeige (Engine rechnet intern genau) */
   rounding: { kcal: 10 },

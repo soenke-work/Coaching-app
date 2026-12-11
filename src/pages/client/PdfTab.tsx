@@ -5,6 +5,7 @@ import { phaseConfig, weekWeight, ALL_PHASES, type PhaseId } from '../../lib/eng
 import { useSettings } from '../../ui/hooks';
 import { Button, Card, Segmented, Toggle, kcal, n0, n1 } from '../../ui/kit';
 import { Timeline } from './GoalTab';
+import { stepGoalText } from '../../lib/steps';
 import { phaseDays, type TabProps } from './shared';
 
 function Line2({ label, value, why, coach }: { label: string; value: string; why?: string; coach: boolean }) {
@@ -83,7 +84,7 @@ export default function PdfTab({ client, checkIns, full, cfg }: TabProps) {
             <div className="mb-1 text-sm font-semibold text-brand-700">Aktuelle Phase: {pr.target.label}</div>
             <Line2 coach={coach} label="Ziel pro Woche" value={pr.target.ratePctPerWeek === 0 ? 'Gewicht halten' : `${pr.target.rateKgPerWeek > 0 ? '+' : ''}${n1(pr.target.rateKgPerWeek)} kg`} />
             {active && <Line2 coach={coach} label="Start" value={fmtDate(active.startDate)} />}
-            <Line2 coach={coach} label="Schritte pro Tag" value={pr.split.steps.toLocaleString('de-DE')} />
+            <Line2 coach={coach} label="Schritte pro Tag" value={stepGoalText(full.steps, cfg)} />
             <Line2 coach={coach} label="Cardio" value="" />
             <div className="text-[12px] text-slate-700">{pr.split.cardio}</div>
           </div>

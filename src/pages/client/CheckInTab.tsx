@@ -11,6 +11,7 @@ import { Button, Card, Empty, Field, NumInput, Segmented, Select, TextArea, Text
 import { bfMethodOptions } from '../ClientForm';
 import type { TabProps } from './shared';
 import { evaluateWeeks } from '../../lib/weeks';
+import { stepMiss, stepTargetAt } from '../../lib/steps';
 import { ReportCard } from './Reports';
 import { NOT_FILLED } from '../../ui/IntakeButtons';
 import { PdfShareButton } from '../../ui/PdfShare';
@@ -122,7 +123,7 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
   const [withTraining, setWithTraining] = useState(days.length > 0);
   const usesHevy = workouts.slice(-10).some(w => w.source === 'hevy');
   const p = full.activePhase;
-  const steps = p ? full.result.phases[p.phase]?.split.steps : undefined;
+  const steps = stepTargetAt(full.steps, date, cfg);
   const sessions = client.profile.strengthSessionsPerWeek;
   const pending = full.suggestion && full.suggestion.kcalChange !== 0;
   const make = async () => {
@@ -189,6 +190,33 @@ async function draftFromImport(r: CheckInImport, clientId: string, checkIns: Che
     byDay.set(t.day, w);
   }
   return { rec: { ...(existing ?? { id: newId(), clientId, updatedAt: 0 }), ...r.draft, date }, notice, workouts: [...byDay.values()] };
+}
+
+/** Schritte 2 Wochen unter Ziel: Hinweis + Ziel ändern */
+function StepMissCard({ miss, onSet }: { miss: NonNullable<ReturnType<typeof stepMiss>>; weightKg: number; onSet: (n: number) => Promise<void> }) {
+  const [edit, setEdit] = useState(false);
+  const [val, setVal] = useState<number | undefined>(Math.min(miss.target, Math.ceil(miss.avg / 500) * 500 + 500));
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+  return (
+    <Card title={<>🚶 Schritte 2 Wochen unter Ziel <Why text="Die kcal wurden mit den Schritten zu Beginn gerechnet. Unter dem Ziel zu bleiben heißt: Der zusätzliche Verbrauch fehlt, der Plan funktioniert aber trotzdem, nur langsamer. Läuft der Klient weniger als zu Beginn, wird das Defizit kleiner. Das zeigen dann auch die nächsten Check-ins (Gewichtsverlauf)." /></>}>
+      <p className="tabular text-sm">Ø <b>{n0(miss.avg)}</b> statt {n0(miss.target)} pro Tag. Das sind ca. <b>{n0(miss.missedKcal)} kcal</b> weniger Verbrauch als mit Ziel.</p>
+      {miss.belowStartKcal != null && <p className="mt-1 text-sm text-amber-800">Weniger als zu Beginn ({n0(miss.base!)}): Das Defizit ist ca. {n0(miss.belowStartKcal)} kcal kleiner als geplant.</p>}
+      <p className="mt-2 text-sm text-slate-600">Möglichkeiten: ansprechen und dranbleiben · Schritt-Ziel senken · kcal anpassen (Phasen-Tab).</p>
+      {edit ? (
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <Field label="Neues Schritt-Ziel"><NumInput step="int" value={val} onChange={setVal} unit="Schritte" /></Field>
+          <Button small disabled={!val} onClick={() => val && onSet(val).then(() => setEdit(false))}>Speichern</Button>
+          <Button small variant="secondary" onClick={() => setEdit(false)}>Abbrechen</Button>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button small variant="secondary" onClick={() => setEdit(true)}>Schritt-Ziel ändern</Button>
+          <Button small variant="secondary" onClick={() => setHidden(true)}>Ausblenden</Button>
+        </div>
+      )}
+    </Card>
+  );
 }
 
 const FULL_DAY = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
@@ -292,8 +320,8 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
       };
     });
   }, [checkIns, activePhase]);
-  const weeks = useMemo(() => evaluateWeeks(checkIns, phases, id => full.result.phases[id]?.split.steps, client.profile.strengthSessionsPerWeek, cfg),
-    [checkIns, phases, full.result, client.profile.strengthSessionsPerWeek, cfg]);
+  const weeks = useMemo(() => evaluateWeeks(checkIns, phases, d => stepTargetAt(full.steps, d, cfg), client.profile.strengthSessionsPerWeek, cfg),
+    [checkIns, phases, full.steps, client.profile.strengthSessionsPerWeek, cfg]);
   const lastWeek = weeks[weeks.length - 1];
   const adherence = activePhase ? adherenceNote(weeks.filter(w => w.phase?.id === activePhase.id).map(w => ({ kcal: w.c.avgKcal, targetKcal: w.targetKcal }))) : undefined;
   const evalById = new Map(weeks.map(w => [w.c.id, w]));
@@ -305,15 +333,30 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
   const [editRhythm, setEditRhythm] = useState(false);
   const [reporting, setReporting] = useState(false);
 
-  const apply = async () => {
+  /** kcal-Anpassung übernehmen; mit `steps` zusätzlich (oder statt) Schritt-Ziel setzen. share = Anteil der kcal-Änderung (1 = ganz, 0 = nur Schritte) */
+  const apply = async (share = 1, steps?: number) => {
     if (!activePhase || !suggestion) return;
-    const fatG = activePhase.fatG + suggestion.fatChangeG;
-    const carbsG = Math.max(0, activePhase.carbsG + suggestion.carbsChangeG);
+    const k = Math.round(suggestion.kcalChange * share / 10) * 10;
+    const fatC = Math.round(suggestion.fatChangeG * share), carbsC = Math.round((k - fatC * 9) / 4);
+    const fatG = activePhase.fatG + (share === 1 ? suggestion.fatChangeG : fatC);
+    const carbsG = Math.max(0, activePhase.carbsG + (share === 1 ? suggestion.carbsChangeG : carbsC));
+    const kc = share === 1 ? suggestion.kcalChange : k;
+    const head = suggestion.reason.split(' (Ist')[0];
+    const why = steps ? `${head}: Schritt-Ziel auf ${n0(steps)}${kc ? ` und ${kc} kcal` : ' statt weniger kcal'}.`
+      : share === 0 ? `${head}: kcal bleiben, erst das Schritt-Ziel umsetzen.` : suggestion.reason;
     await savePhase({
-      ...activePhase, kcal: activePhase.kcal + suggestion.kcalChange, fatG, carbsG,
-      adjustments: [...activePhase.adjustments, { date: todayIso(), kcalChange: suggestion.kcalChange, carbsChangeG: suggestion.carbsChangeG, fatChangeG: suggestion.fatChangeG, reason: suggestion.reason }],
+      ...activePhase, kcal: activePhase.kcal + kc, fatG, carbsG,
+      adjustments: [...activePhase.adjustments, { date: todayIso(), kcalChange: kc, carbsChangeG: share === 1 ? suggestion.carbsChangeG : carbsC, fatChangeG: share === 1 ? suggestion.fatChangeG : fatC, reason: why }],
     });
+    if (steps) await setStepGoal(steps);
   };
+  const setStepGoal = async (n: number) => {
+    const fresh = await db.clients.get(client.id);
+    if (fresh) await saveClient({ ...fresh, profile: { ...fresh.profile, stepGoal: n, stepRamp: false } });
+  };
+  const miss = useMemo(() => stepMiss(weeks.map(w => ({ c: w.c, target: w.targetSteps })), full.steps, full.cur.weightKg, client.profile.heightCm, cfg),
+    [weeks, full.steps, full.cur.weightKg, client.profile.heightCm, cfg]);
+  const so = full.stepOption;
 
   if (editing) return <CheckInForm key={editing.id} initial={editing} notice={notice} workouts={pendingWorkouts} onDone={() => { setEditing(null); setNotice(undefined); setPendingWorkouts(undefined); }} cycle={client.profile.cycleTracking} />;
 
@@ -368,14 +411,28 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
           <p className="mt-3 text-sm">{suggestion.reason}</p>
           {adherence && suggestion.kcalChange !== 0 && <p className="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">⚠️ {adherence}</p>}
           {suggestion.extra.map((x, i) => <p key={i} className="mt-1 text-sm text-amber-800">💬 Tipp: {x}</p>)}
+          {so && (
+            <div className="mt-3 space-y-1.5 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+              <div className="font-medium">Oder über Schritte <Why text={`Statt weniger zu essen mehr bewegen: ${n0(so.extraSteps)} Schritte mehr pro Tag verbrauchen etwa so viel wie die ${n0(-suggestion.kcalChange)} kcal [Modell: Schrittlänge × Gewicht]. Schrittzähler weichen oft 10–20 % ab, und ein Teil wird im Alltag unbewusst ausgeglichen. Ob es wirkt, zeigen die nächsten Check-ins.`} /></div>
+              <div className="tabular">A · kcal: {kcal(activePhase.kcal)} → {kcal(activePhase.kcal + suggestion.kcalChange)} kcal</div>
+              <div className="tabular">B · Schritte: {so.newGoal > so.target ? <>Ziel {n0(so.target)} → <b>{n0(so.newGoal)}</b> pro Tag</> : <>Ziel {n0(so.target)} bleibt, erst umsetzen{so.avgSteps != null ? <> (Ø {n0(so.avgSteps)})</> : null}</>}</div>
+              <div className="tabular">C · Beides: {so.combo.kcal} kcal{so.combo.newGoal > so.target ? <> und Ziel {n0(so.combo.newGoal)} Schritte</> : <> und Schritt-Ziel {n0(so.target)} umsetzen</>}</div>
+              <p className="font-medium text-brand-700">👉 Empfehlung: {so.recommend === 'schritte' ? 'B (Schritte)' : so.recommend === 'kombi' ? 'C (beides)' : 'A (kcal)'}. {so.why}</p>
+            </div>
+          )}
           {suggestion.kcalChange !== 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button onClick={apply}>Übernehmen ({suggestion.kcalChange > 0 ? '+' : ''}{suggestion.kcalChange} kcal)</Button>
+              <Button variant={so && so.recommend !== 'kcal' ? 'secondary' : 'primary'} onClick={() => apply()}>{so ? 'A: ' : ''}Übernehmen ({suggestion.kcalChange > 0 ? '+' : ''}{suggestion.kcalChange} kcal)</Button>
+              {so && <Button variant={so.recommend === 'schritte' ? 'primary' : 'secondary'} onClick={() => apply(0, so.newGoal > so.target ? so.newGoal : undefined).then(() => so.newGoal > so.target ? undefined : setDismissed(true))}>
+                {so.newGoal > so.target ? `B: Schritt-Ziel ${n0(so.newGoal)}` : 'B: Ziel bleibt, ansprechen'}
+              </Button>}
+              {so && <Button variant={so.recommend === 'kombi' ? 'primary' : 'secondary'} onClick={() => apply(so.combo.kcal / suggestion.kcalChange, so.combo.newGoal > so.target ? so.combo.newGoal : undefined)}>C: Beides</Button>}
               <Button variant="secondary" onClick={() => setDismissed(true)}>Ignorieren</Button>
             </div>
           )}
         </Card>
       )}
+      {miss && !(so && suggestion && !dismissed) && <StepMissCard miss={miss} weightKg={full.cur.weightKg} onSet={setStepGoal} />}
       {lastWeek && lastWeek.targets.length > 0 && (
         <Card title={<>Wochenziele · Check-in {fmtDate(lastWeek.c.date)} <Why text="Erfüllt: kcal ±5 %, Protein ab 90 %, Schritte ab 90 %, Training wie geplant, Gewicht innerhalb der Toleranz der Anpassungen. Knapp: kcal ±10 %, Protein/Schritte ab 80/75 %, eine Einheit weniger, doppelte Toleranz. Ein einzelner Wochenwert beim Gewicht schwankt (Wasser, Salz, Zyklus): kcal-Anpassungen gibt es erst bei 2 Wochen Abweichung." /></>}>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

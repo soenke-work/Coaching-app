@@ -4,6 +4,8 @@ import { WISHES,
   type ClientInput, type EngineConfig, type ClientResult, type GoalPlan, type AdaptiveResult, type AdjustmentSuggestion,
 } from '../lib/engine';
 import type { CheckInRecord, ClientProfile, ClientRecord, GoalSettings, PhaseRecord } from './types';
+import { isCut } from '../lib/engine';
+import { recentSteps, stepOption, stepPlan, stepTargetAt, type StepOption, type StepPlan } from '../lib/steps';
 
 /** Tiefes Zusammenführen der Standard-Config mit den Abweichungen aus den Einstellungen */
 export function mergeConfig(overrides?: Record<string, unknown>): EngineConfig {
@@ -77,6 +79,12 @@ export interface FullResult {
   planBf?: { value: number; estimated: boolean };
   /** Laufende Plan-Phase passt nicht mehr zum Plan: nächster Schritt fällig */
   phaseDue?: PhaseDue;
+  /** persönliches Schritt-Ziel */
+  steps: StepPlan;
+  /** Ø Schritte der letzten Check-ins: ersetzt im Gesamtumsatz den Fragebogen-Wert */
+  stepsFromCheckIns?: number;
+  /** Abnahme zu langsam: Alternative über Schritte */
+  stepOption?: StepOption;
 }
 
 export interface PhaseDue {
@@ -103,6 +111,10 @@ export function computeAll(
 ): FullResult {
   const cur = currentState(client.profile, checkIns);
   const input = toEngineInput(client.profile, cur);
+  // Schritte laut Check-ins statt Fragebogen (sobald vorhanden): der Gesamtumsatz rechnet mit dem, was wirklich gelaufen wird
+  const stepsFromCheckIns = input.activity.mode === 'detailliert' ? recentSteps(checkIns) : undefined;
+  if (stepsFromCheckIns != null) input.activity = { ...input.activity, stepsPerDay: Math.round(stepsFromCheckIns) };
+  const steps = stepPlan(client.profile, phases, cfg);
   const base = calculateClient(input, today, cfg);
   const activePhase = phases.filter(p => !p.endDate).sort((a, b) => b.startDate.localeCompare(a.startDate))[0];
   const manual = client.profile.tdeeManualKcal;
@@ -189,7 +201,16 @@ export function computeAll(
   }
   // fälliger Phasenwechsel ersetzt die kcal-Anpassung der alten Phase
   if (phaseDue) suggestion = null;
-  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition, goalBase, goalExpired, planBf, phaseDue };
+  let stepOpt: StepOption | undefined;
+  if (suggestion && activePhase && isCut(activePhase.phase) && suggestion.kcalChange < 0) {
+    const lastCi = [...checkIns].sort((a, b) => b.date.localeCompare(a.date))[0];
+    stepOpt = stepOption({
+      kcalChange: suggestion.kcalChange, avgSteps: recentSteps(checkIns),
+      target: stepTargetAt(steps, lastCi?.date ?? today.toISOString().slice(0, 10), cfg),
+      weightKg: input.weightKg, heightCm: input.heightCm,
+    }, cfg);
+  }
+  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition, goalBase, goalExpired, planBf, phaseDue, steps, stepsFromCheckIns, stepOption: stepOpt };
 }
 
 /** Altes Zielformat in das neue übersetzen */

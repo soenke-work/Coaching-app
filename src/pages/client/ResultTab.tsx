@@ -7,6 +7,7 @@ import { PhaseDueBanner, startPlanSegment } from './planStart';
 import type { PhaseRecord } from '../../data/types';
 import { Button, Card, Field, NumInput, Row, TextInput, Warnings, Why, cx, kcal, n0, n1 } from '../../ui/kit';
 import type { TabProps } from './shared';
+import { stepGoalText } from '../../lib/steps';
 
 export default function ResultTab({ client, full, phases, cfg }: TabProps) {
   const { result: r, cur, adaptive, activePhase, suggestion, goal, goalNutrition } = full;
@@ -109,6 +110,7 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
           <p className="mt-2 text-xs text-slate-500">
             {adaptive.available ? `Passt sich automatisch an: ${n0(adaptive.blend * 100)} % aus den Check-ins (echte Gewichtsentwicklung + Kalorien).` : adaptive.notes[adaptive.notes.length - 1]}
           </p>
+          {full.stepsFromCheckIns != null && <p className="mt-1 text-xs text-slate-500">Schritte: Ø {n0(full.stepsFromCheckIns)} aus den letzten Check-ins statt {n0(p.stepsPerDay ?? 0)} aus dem Fragebogen.</p>}
           {editTdee && (
             <div className="mt-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
               <p className="text-xs text-slate-600">Eigenen TDEE festlegen, z. B. wenn du aus Erfahrung weißt, dass die Formel nicht passt. Er ersetzt die Formel als Startwert, die Check-ins passen ihn danach weiter an. Leer lassen = Formel.</p>
@@ -183,7 +185,7 @@ export default function ResultTab({ client, full, phases, cfg }: TabProps) {
                     <p className="mt-1"><b>{pr.split.name}</b> <Why text={pr.split.why} /></p>
                     <p>Frequenz: {pr.split.frequencyPerMuscle}</p>
                     <p>Volumen: {pr.split.setsPerMuscleWeek}</p>
-                    <p>Schrittziel: <b>{pr.split.steps.toLocaleString('de-DE')}</b>/Tag</p>
+                    <p>Schritt-Ziel: <b>{stepGoalText(full.steps, cfg)}</b> pro Tag</p>
                     <p>Cardio: {pr.split.cardio}</p>
                     {pr.split.notes.map((n, i) => <p key={i} className="text-amber-800">• {n}</p>)}
                   </div>

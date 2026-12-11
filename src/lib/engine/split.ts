@@ -7,7 +7,6 @@ export interface SplitRecommendation {
   why: string;
   frequencyPerMuscle: string;
   setsPerMuscleWeek: string;
-  steps: number;
   cardio: string;
   notes: string[];
 }
@@ -30,7 +29,6 @@ export function recommendSplit(
   const s = cfg.training.setsPerMuscleWeek[p.experience];
   let sets = `${s.min}–${s.max} harte Sätze pro Muskel/Woche`;
   if (isCut(p.phase)) sets += ' (im Cut Volumen halten, nicht steigern; Intensität/Gewichte halten)';
-  const steps = cfg.steps[p.phase];
   const cardio: Record<PhaseId, string> = {
     harter_cut: '3–4× 30–40 min locker (Zone 2), z. B. Gehen mit Steigung. Wenig HIIT, um die Regeneration zu schonen.',
     normaler_cut: '2–3× 20–30 min locker (Zone 2).',
@@ -40,5 +38,5 @@ export function recommendSplit(
     lean_bulk: '2× 20 min locker für die Gesundheit, Kalorien entsprechend einplanen.',
     bulk: '1–2× 20 min locker für die Gesundheit.',
   };
-  return { name, why, frequencyPerMuscle: freq, setsPerMuscleWeek: sets, steps, cardio: cardio[p.phase], notes };
+  return { name, why, frequencyPerMuscle: freq, setsPerMuscleWeek: sets, cardio: cardio[p.phase], notes };
 }

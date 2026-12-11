@@ -29,6 +29,10 @@ export interface ClientProfile {
   strengthIntensity: Intensity;
   cardio: CardioEntry[];
   stepsIncludeCardio?: boolean;
+  /** Schritt-Ziel von Hand (leer = automatisch: mind. 10.000, wer mehr macht, behält seinen Wert) */
+  stepGoal?: number;
+  /** schrittweise steigern (+1.000 pro Woche), Standard an */
+  stepRamp?: boolean;
 
   trainingYears: number;
   trainingDaysPossible?: number;

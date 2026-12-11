@@ -6,7 +6,8 @@ import type { ClientProfile, ClientRecord, GoalSettings } from '../data/types';
 import { navyBodyFat, navyMeasureGuide, fatFreeMass, ageAt, type CardioType, type BfMethod } from '../lib/engine';
 import { GoalEditor } from './client/GoalEditor';
 import { normalizeGoal } from '../data/compute';
-import { Button, Card, Field, NumInput, Segmented, Select, TextArea, TextInput, Toggle, cx, n1 } from '../ui/kit';
+import { stepGoalText, stepPlan } from '../lib/steps';
+import { Button, Card, Field, NumInput, Segmented, Select, TextArea, TextInput, Toggle, cx, n0, n1 } from '../ui/kit';
 
 const STEPS = ['Basis', 'Körper', 'Aktivität', 'Training', 'Lifestyle', 'Gesundheit', 'Ziel'];
 
@@ -208,6 +209,18 @@ export default function ClientForm() {
                   <Toggle checked={p.stepsIncludeCardio} onChange={v => set('stepsIncludeCardio', v)} label="Schrittzahl enthält das Geh-/Lauf-Cardio schon (nicht doppelt zählen)" />}
               </div>
             </>}
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="mb-2 font-medium">Schritt-Ziel</div>
+              {(() => {
+                const auto = stepPlan({ ...p, stepGoal: undefined }, []);
+                return <>
+                  <Field label="Ziel pro Tag" hint={`Leer = automatisch: mind. 10.000, wer mehr macht, behält seinen Wert. Automatisch wäre es: ${stepGoalText(auto)}`}>
+                    <NumInput step="int" value={p.stepGoal} onChange={v => set('stepGoal', v)} unit="Schritte" placeholder={n0(auto.goal)} />
+                  </Field>
+                  <Toggle checked={p.stepRamp !== false} onChange={v => set('stepRamp', v)} label="Schrittweise steigern (+1.000 pro Woche bis zum Ziel)" />
+                </>;
+              })()}
+            </div>
           </>}
 
           {step === 3 && <>
