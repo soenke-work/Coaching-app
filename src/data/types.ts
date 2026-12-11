@@ -33,6 +33,8 @@ export interface ClientProfile {
   stepGoal?: number;
   /** schrittweise steigern (+1.000 pro Woche), Standard an */
   stepRamp?: boolean;
+  /** Training wird getrackt mit: Hevy oder im Wochen-Bogen (leer = automatisch an den eingelesenen Trainings erkennen) */
+  trainingTracking?: 'hevy' | 'bogen';
 
   trainingYears: number;
   trainingDaysPossible?: number;

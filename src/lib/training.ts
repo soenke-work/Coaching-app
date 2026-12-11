@@ -129,3 +129,16 @@ export function parseSetText(s: string): SetResult | undefined {
   if (nums.length === 1) return { reps: Math.round(nums[0]) };
   return { kg: nums[0], reps: Math.round(nums[1]) };
 }
+
+/** Trackt der Klient sein Training mit Hevy? Profil-Einstellung, sonst an den letzten eingelesenen Trainings erkannt */
+export function usesHevy(profile: { trainingTracking?: 'hevy' | 'bogen' }, workouts: { source: string }[]): boolean {
+  if (profile.trainingTracking) return profile.trainingTracking === 'hevy';
+  return workouts.slice(-10).some(w => w.source === 'hevy');
+}
+
+/** Krafttrainings in der Woche bis zum Check-in (7 Tage, Check-in-Tag eingeschlossen) */
+export function sessionsInWeek(workouts: { start: string; deletedAt?: number }[], checkInDate: string): number {
+  const from = new Date(Date.parse(checkInDate) - 7 * 864e5).toISOString().slice(0, 10);
+  const days = new Set(workouts.filter(w => !w.deletedAt && w.start.slice(0, 10) > from && w.start.slice(0, 10) <= checkInDate).map(w => w.start));
+  return days.size;
+}

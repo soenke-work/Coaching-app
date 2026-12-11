@@ -23,7 +23,7 @@ export function useReportCtx({ client, checkIns, phases, workouts, full, cfg }: 
     const stepsAt = (d: string) => stepTargetAt(full.steps, d, cfg);
     return {
       client, checkIns, phases, workouts,
-      weeks: evaluateWeeks(checkIns, phases, stepsAt, client.profile.strengthSessionsPerWeek, cfg),
+      weeks: evaluateWeeks(checkIns, phases, stepsAt, client.profile.strengthSessionsPerWeek, cfg, workouts),
       hasSteps: () => true,
       phaseLabel: p => p.planLabel ?? phaseConfig(p.phase, cfg).label,
     };

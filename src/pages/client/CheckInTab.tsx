@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, Bar } from 'recharts';
 import { db, deleteCheckIn, newId, saveCheckIn, saveClient, savePhase, saveWorkouts, todayIso } from '../../data/db';
 import { addDays, checkInSchedule, checkInSignals, type Schedule } from '../../lib/coaching';
-import { fmtTarget, trainingOverview } from '../../lib/training';
+import { fmtTarget, trainingOverview, usesHevy } from '../../lib/training';
 import { fmtDate } from '../../data/compute';
 import type { CheckInRecord, WorkoutRecord } from '../../data/types';
 import { adherenceNote, daysBetween, phaseConfig, weekWeight, type TargetStatus, type WeeklyTarget } from '../../lib/engine';
@@ -121,7 +121,7 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
   const [measure, setMeasure] = useState(!lastMeasure || daysBetween(lastMeasure, todayIso()) >= 25);
   const days = useMemo(() => trainingOverview(workouts, client.training).filter(d => d.active), [workouts, client.training]);
   const [withTraining, setWithTraining] = useState(days.length > 0);
-  const usesHevy = workouts.slice(-10).some(w => w.source === 'hevy');
+  const hevy = usesHevy(client.profile, workouts);
   const p = full.activePhase;
   const steps = stepTargetAt(full.steps, date, cfg);
   const sessions = client.profile.strengthSessionsPerWeek;
@@ -135,7 +135,7 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
         steps, sessions, ratePct: p.targetRatePct, weightKg: full.cur.weightKg,
       } : undefined,
       measure,
-      hevy: usesHevy,
+      hevy,
       training: withTraining ? days.map(d => ({ day: d.day, exercises: d.exercises.map(e => ({ exercise: e.exercise, target: e.targets.map(fmtTarget).join(' / '), sets: e.targets.length })) })) : undefined,
     });
     return { bytes, fileName: checkInFileName(client.name, date), title: 'Wochen-Check-in' };
@@ -320,8 +320,8 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
       };
     });
   }, [checkIns, activePhase]);
-  const weeks = useMemo(() => evaluateWeeks(checkIns, phases, d => stepTargetAt(full.steps, d, cfg), client.profile.strengthSessionsPerWeek, cfg),
-    [checkIns, phases, full.steps, client.profile.strengthSessionsPerWeek, cfg]);
+  const weeks = useMemo(() => evaluateWeeks(checkIns, phases, d => stepTargetAt(full.steps, d, cfg), client.profile.strengthSessionsPerWeek, cfg, workouts),
+    [checkIns, phases, full.steps, client.profile.strengthSessionsPerWeek, cfg, workouts]);
   const lastWeek = weeks[weeks.length - 1];
   const adherence = activePhase ? adherenceNote(weeks.filter(w => w.phase?.id === activePhase.id).map(w => ({ kcal: w.c.avgKcal, targetKcal: w.targetKcal }))) : undefined;
   const evalById = new Map(weeks.map(w => [w.c.id, w]));

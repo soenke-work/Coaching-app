@@ -4,6 +4,7 @@ import { fmtDate } from '../../data/compute';
 import { phaseConfig } from '../../lib/engine';
 import { checkInSchedule, addDays } from '../../lib/coaching';
 import { stepTargetAt } from '../../lib/steps';
+import { usesHevy } from '../../lib/training';
 import { buildStartPlan, type StartPlanInput } from '../../lib/startPlan';
 import { Card, Field, TextArea, TextInput, Toggle, kcal, n0 } from '../../ui/kit';
 import { PdfShareButton } from '../../ui/PdfShare';
@@ -20,7 +21,11 @@ export function StartPlanCard({ client, full, cfg, checkIns, workouts }: Pick<Ta
   const schedule = checkInSchedule(client, checkIns, today);
   const [date, setDate] = useState(schedule.nextDue > today ? schedule.nextDue : addDays(schedule.nextDue, 7));
   const [note, setNote] = useState('');
-  const [hevy, setHevy] = useState(workouts.some(w => w.source === 'hevy'));
+  const hevy = usesHevy(client.profile, workouts);
+  const setHevy = async (v: boolean) => {
+    const fresh = await db.clients.get(client.id);
+    if (fresh) await saveClient({ ...fresh, profile: { ...fresh.profile, trainingTracking: v ? 'hevy' : 'bogen' } });
+  };
   const a = full.activePhase;
   const seg = full.goal?.timeline[0], nut = full.goalNutrition[0];
 
@@ -86,7 +91,7 @@ export function StartPlanCard({ client, full, cfg, checkIns, workouts }: Pick<Ta
               <TextArea value={note} onChange={setNote} placeholder="z. B. Schön, dass du dabei bist! Bei Fragen schreib mir jederzeit." />
             </Field>
           </div>
-          <Toggle checked={hevy} onChange={setHevy} label="Training wird in Hevy getrackt" />
+          <Toggle checked={hevy} onChange={v => void setHevy(v)} label="Training wird in Hevy getrackt (gilt auch für die Wochen-Bögen)" />
           <PdfShareButton key={JSON.stringify([date, note, hevy])} disabled={!date} label="📄 PDF erstellen" make={make} onShared={onShared} />
         </div>
       )}

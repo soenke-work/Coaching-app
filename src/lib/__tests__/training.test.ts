@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeDay, parseCsv, parseHevyCsv, parseHevyDate } from '../hevy';
-import { nextWeight, parseSetText, setTarget, trainingOverview } from '../training';
+import { nextWeight, parseSetText, sessionsInWeek, setTarget, trainingOverview, usesHevy } from '../training';
 import type { WorkoutRecord } from '../../data/types';
 
 const HEAD = '"title","start_time","end_time","description","exercise_title","superset_id","exercise_notes","set_index","set_type","weight_kg","reps","distance_km","duration_seconds","rpe"';
@@ -112,5 +112,17 @@ describe('Übungen bleiben im Plan', () => {
     expect(names([...dropped, wk('2026-01-29T18:00', ['Bank', 'Fliegende'])])).toEqual(['Bank', 'Fliegende']);
     // 6 Wochen krank, danach wieder normal: alles noch da
     expect(names([wk('2026-01-01T18:00', ['Bank', 'Fliegende']), wk('2026-02-12T18:00', ['Bank', 'Fliegende'])])).toEqual(['Bank', 'Fliegende']);
+  });
+});
+
+describe('Hevy im Check-in', () => {
+  it('Profil-Einstellung schlägt Erkennung', () => {
+    expect(usesHevy({}, [{ source: 'hevy' }])).toBe(true);
+    expect(usesHevy({ trainingTracking: 'bogen' }, [{ source: 'hevy' }])).toBe(false);
+    expect(usesHevy({ trainingTracking: 'hevy' }, [])).toBe(true);
+  });
+  it('Trainings der Woche zählen', () => {
+    const w = (start: string) => ({ start });
+    expect(sessionsInWeek([w('2026-12-08T18:00'), w('2026-12-10T18:00'), w('2026-12-14T09:00'), w('2026-12-15T07:00'), w('2026-12-16T07:00')], '2026-12-15')).toBe(3);
   });
 });

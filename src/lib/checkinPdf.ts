@@ -158,6 +158,7 @@ export function generateCheckInPdf(x: WeekSheetInput): Promise<Uint8Array> {
   const kw = [CHECKIN_KEYWORD, `client:${x.clientId}`, `checkin:${x.checkInDate}`];
   const map = (x.training ?? []).flatMap(d => d.exercises.map(e => [d.day, e.exercise, Math.min(4, Math.max(1, e.sets))]));
   if (map.length && !x.hevy) kw.push(`tr:${toB64(JSON.stringify(map))}`);
+  if (x.hevy) kw.push('hevy:1');
   if (x.goals) kw.push(`kcal:${Math.round(x.goals.kcal)}`, `protein:${Math.round(x.goals.proteinG)}`);
   return buildFormPdf({
     coachName: x.coachName,
@@ -238,7 +239,8 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
   }
   if (!targetKcal && Object.keys(v).some(k => /^tag_(kcalok|proteinok)_/.test(k))) warnings.push('Häkchen bei Kalorien/Protein ohne Ziel im Bogen: nicht verrechnet.');
   if (steps.length) draft.avgSteps = Math.round(avg(steps));
-  if (dayInfo) draft.trainingSessions = sessions;
+  // Hevy-Klient ohne Häkchen: Trainings kommen aus dem Hevy-Export, nicht als 0 zählen
+  if (dayInfo && !(sessions === 0 && kw('hevy'))) draft.trainingSessions = sessions;
   if (weights.length && weights.length < 4) warnings.push(`Nur ${weights.length} Gewichtswert${weights.length > 1 ? 'e' : ''}: der Wochenschnitt ist unsicher.`);
 
   // Woche

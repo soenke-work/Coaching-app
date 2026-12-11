@@ -231,6 +231,9 @@ export default function ClientForm() {
               <Field label="Mögliche Trainingstage/Woche" info="Grundlage für den Split-Vorschlag, z. B. 2–3 Tage Ganzkörper, 4 Tage Ober-/Unterkörper."><NumInput step="int" value={p.trainingDaysPossible} onChange={v => set('trainingDaysPossible', v)} /></Field>
               <Field label="Zeit pro Einheit" info="Für den Split-Vorschlag: Bei kurzen Einheiten braucht es mehr Tage für dasselbe Volumen."><NumInput step="int" value={p.minutesPerSession} onChange={v => set('minutesPerSession', v)} unit="min" /></Field>
             </Grid>
+            <Field label="Training wird getrackt mit" info="Mit Hevy: Der Wochen-Bogen zeigt nur die Satz-Ziele, der Klient schickt dir vor dem Check-in seinen Hevy-Export. Im Wochen-Bogen: Der Klient trägt kg und Wiederholungen direkt in die PDF ein. Leer lassen = die App erkennt es an den eingelesenen Trainings.">
+              <Segmented value={p.trainingTracking} onChange={v => set('trainingTracking', v)} options={[{ value: 'hevy', label: 'Hevy' }, { value: 'bogen', label: 'Wochen-Bogen' }]} />
+            </Field>
             <Field label="Equipment"><Segmented value={p.equipment} onChange={v => set('equipment', v)} options={[{ value: 'studio', label: 'Studio' }, { value: 'home', label: 'Home Gym' }, { value: 'beides', label: 'Beides' }]} /></Field>
             <Field label="Schwachstellen / Priorität-Muskelgruppen"><TextArea value={p.weakPoints} onChange={v => set('weakPoints', v)} /></Field>
             <Field label="Verletzungen / Einschränkungen"><TextArea value={p.injuries} onChange={v => set('injuries', v)} /></Field>
