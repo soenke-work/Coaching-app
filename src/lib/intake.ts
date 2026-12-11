@@ -3,23 +3,11 @@
  * ausgefüllten PDF in ein vorausgefülltes Klienten-Formular. Läuft komplett im Browser (pdf-lib),
  * es verlassen keine Daten das Gerät.
  */
-import { PDFCheckBox, PDFDocument, PDFRadioGroup, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { WISHES, type BfMethod, type CardioEntry, type CardioType } from './engine';
 import type { ClientProfile, GoalDirection, GoalSettings } from '../data/types';
+import { buildFormPdf, num, parseDate, readPdf, scale5, yesNo, type Section } from './pdfForm';
 
-// ---------------------------------------------------------------------------
-// Aufbau des Formulars (eine Quelle für Erzeugen und Einlesen)
-
-type Opt = { value: string; label: string };
-type Item =
-  | { kind: 'text'; name: string; label: string; w?: number; unit?: string; lines?: number; hint?: string }
-  | { kind: 'radio'; name: string; label: string; options: Opt[] }
-  | { kind: 'checks'; label: string; options: { name: string; label: string }[] }
-  | { kind: 'note'; text: string };
-type Row = Item[];
-interface Section { title: string; rows: Row[] }
-
-const yesNo: Opt[] = [{ value: 'nein', label: 'Nein' }, { value: 'ja', label: 'Ja' }];
+export { num, parseDate };
 
 export const INTAKE_VERSION = 1;
 
@@ -81,7 +69,7 @@ function sections(): Section[] {
       title: '6. Erholung (optional)',
       rows: [
         [{ kind: 'text', name: 'schlaf', label: 'Schlaf pro Nacht (Ø)', unit: 'Std.', w: 2 }],
-        [{ kind: 'radio', name: 'stress', label: 'Stress im Alltag (1 = kaum, 5 = sehr hoch)', options: ['1', '2', '3', '4', '5'].map(v => ({ value: v, label: v })) }],
+        [{ kind: 'radio', name: 'stress', label: 'Stress im Alltag (1 = kaum, 5 = sehr hoch)', options: scale5 }],
       ],
     },
     {
@@ -115,144 +103,23 @@ function sections(): Section[] {
 // ---------------------------------------------------------------------------
 // Erzeugen
 
-const A4 = { w: 595.28, h: 841.89 };
-const M = 42; // Seitenrand
-const BRAND = rgb(0.06, 0.46, 0.43);
-const GREY = rgb(0.4, 0.45, 0.5);
-const LINE = rgb(0.8, 0.84, 0.88);
-const FIELD_BG = rgb(0.96, 0.98, 0.98);
+export const INTAKE_KEYWORD = `coaching-fragebogen-v${INTAKE_VERSION}`;
 
 export function consentText(coachName?: string) {
   const who = coachName?.trim() || 'mein Coach';
   return `Ich willige ausdrücklich ein, dass ${who} die in diesem Fragebogen angegebenen Daten, einschließlich Gesundheitsdaten (z. B. Körpermaße, Erkrankungen, Medikamente), zum Zweck meiner Ernährungs- und Trainingsbetreuung verarbeitet und speichert (Art. 9 Abs. 2 lit. a DSGVO). Die Daten werden nicht an Dritte weitergegeben. Die Einwilligung ist freiwillig und kann jederzeit mit Wirkung für die Zukunft widerrufen werden; meine Daten werden dann gelöscht.`;
 }
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
-  const out: string[] = [];
-  for (const para of text.split('\n')) {
-    let line = '';
-    for (const word of para.split(' ')) {
-      const t = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(t, size) > width && line) { out.push(line); line = word; } else line = t;
-    }
-    out.push(line);
-  }
-  return out;
-}
-
-export async function generateIntakePdf(opts: { coachName?: string } = {}): Promise<Uint8Array> {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle('Fragebogen');
-  pdf.setSubject(`Coaching-Fragebogen v${INTAKE_VERSION}`);
-  pdf.setKeywords([`coaching-fragebogen-v${INTAKE_VERSION}`]);
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const form = pdf.getForm();
-  const contentW = A4.w - 2 * M;
-
-  let page: PDFPage = pdf.addPage([A4.w, A4.h]);
-  let y = A4.h - M;
-  const newPage = () => { page = pdf.addPage([A4.w, A4.h]); y = A4.h - M; };
-  const need = (h: number) => { if (y - h < M + 20) newPage(); };
-  const text = (s: string, x: number, yy: number, size = 9, f = font, color = GREY) => page.drawText(s, { x, y: yy, size, font: f, color });
-
-  // Kopf
-  text(opts.coachName?.trim() || 'Coaching', M, y - 12, 10, bold, BRAND);
-  text('Fragebogen für dein Coaching', M, y - 38, 20, bold, rgb(0.07, 0.09, 0.13));
-  y -= 60;
-  for (const l of wrap('Bitte direkt in der PDF ausfüllen (iPhone: Datei in „Dateien“ öffnen; Mac: Vorschau; PC: Adobe Reader), speichern und an mich zurückschicken. Felder, die du nicht weißt, einfach leer lassen. Kommazahlen gehen mit Komma oder Punkt.', font, 9, contentW)) { text(l, M, y, 9); y -= 12; }
-  y -= 6;
-
-  const textField = (name: string, x: number, yy: number, w: number, h: number, multiline = false) => {
-    const tf = form.createTextField(name);
-    if (multiline) tf.enableMultiline();
-    tf.addToPage(page, { x, y: yy, width: w, height: h, font, borderColor: LINE, borderWidth: 0.8, backgroundColor: FIELD_BG });
-    tf.setFontSize(multiline ? 9 : 10);
-  };
-
-  for (const sec of sections()) {
-    need(60);
-    y -= 10;
-    text(sec.title, M, y - 12, 12, bold, BRAND);
-    page.drawLine({ start: { x: M, y: y - 17 }, end: { x: A4.w - M, y: y - 17 }, thickness: 0.6, color: LINE });
-    y -= 26;
-    for (const row of sec.rows) {
-      // Höhe der Zeile
-      const rowH = Math.max(...row.map(it => it.kind === 'text' ? 30 + ((it.lines ?? 1) - 1) * 12 : it.kind === 'note' ? 14 : 30));
-      const checksRows = row[0].kind === 'checks' ? Math.ceil(row[0].options.length / 3) : 0;
-      need(rowH + checksRows * 16);
-      if (row[0].kind === 'note') { text(row[0].text, M, y - 10, 9, bold); y -= 16; continue; }
-      if (row[0].kind === 'checks') {
-        const it = row[0];
-        text(it.label, M, y - 9, 8.5);
-        let cx = M, cy = y - 26;
-        const colW = contentW / 3;
-        it.options.forEach((o, i) => {
-          if (i > 0 && i % 3 === 0) { cx = M; cy -= 16; }
-          const cb = form.createCheckBox(o.name);
-          cb.addToPage(page, { x: cx, y: cy - 1, width: 11, height: 11, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-          text(o.label, cx + 16, cy + 1, 9, font, rgb(0.15, 0.18, 0.22));
-          cx += colW;
-        });
-        y = cy - 18;
-        continue;
-      }
-      if (row[0].kind === 'radio') {
-        const it = row[0];
-        text(it.label, M, y - 9, 8.5);
-        const rg = form.createRadioGroup(it.name);
-        let cx = M;
-        for (const o of it.options) {
-          const lw = font.widthOfTextAtSize(o.label, 9);
-          if (cx + 16 + lw > A4.w - M) break;
-          rg.addOptionToPage(o.value, page, { x: cx, y: y - 27, width: 11, height: 11, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-          text(o.label, cx + 16, y - 25, 9, font, rgb(0.15, 0.18, 0.22));
-          cx += 16 + lw + 18;
-        }
-        y -= 36;
-        continue;
-      }
-      // Textfelder nebeneinander (Raster aus 4 Spalten, w = Anzahl Spalten)
-      const items = row as Extract<Item, { kind: 'text' }>[];
-      const gap = 10;
-      const colW = (contentW - 3 * gap) / 4;
-      let x = M;
-      for (const it of items) {
-        const span = Math.min(4, it.w ?? 1);
-        const fieldW = span * colW + (span - 1) * gap;
-        text(it.label, x, y - 9, 8.5);
-        const h = 16 + ((it.lines ?? 1) - 1) * 12;
-        const unitW = it.unit ? font.widthOfTextAtSize(it.unit, 9) + 6 : 0;
-        textField(it.name, x, y - 14 - h, fieldW - unitW, h, (it.lines ?? 1) > 1);
-        if (it.unit) text(it.unit, x + fieldW - unitW + 4, y - 14 - h + 4, 9);
-        x += fieldW + gap;
-      }
-      y -= rowH + 6;
-    }
-  }
-
-  // Einwilligung
-  const ct = wrap(consentText(opts.coachName), font, 9, contentW - 20);
-  need(ct.length * 12 + 90);
-  y -= 10;
-  text('9. Einwilligung', M, y - 12, 12, bold, BRAND);
-  page.drawLine({ start: { x: M, y: y - 17 }, end: { x: A4.w - M, y: y - 17 }, thickness: 0.6, color: LINE });
-  y -= 30;
-  const cb = form.createCheckBox('einwilligung');
-  cb.addToPage(page, { x: M, y: y - 9, width: 12, height: 12, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
-  for (const l of ct) { text(l, M + 20, y - 7, 9, font, rgb(0.15, 0.18, 0.22)); y -= 12; }
-  y -= 8;
-  text('Datum (TT.MM.JJJJ)', M, y - 9, 8.5);
-  text('Name (gilt als Unterschrift)', M + 170, y - 9, 8.5);
-  textField('einwilligung_datum', M, y - 30, 150, 16);
-  textField('einwilligung_name', M + 170, y - 30, contentW - 170, 16);
-  y -= 44;
-  text('Danke! Bitte die ausgefüllte PDF speichern und zurückschicken.', M, y - 8, 9, bold, BRAND);
-
-  // Seitenzahlen
-  const pages = pdf.getPages();
-  pages.forEach((pg, i) => pg.drawText(`Seite ${i + 1} von ${pages.length}`, { x: A4.w - M - 60, y: 22, size: 8, font, color: GREY }));
-  return pdf.save();
+export function generateIntakePdf(opts: { coachName?: string } = {}): Promise<Uint8Array> {
+  return buildFormPdf({
+    coachName: opts.coachName,
+    title: 'Fragebogen für dein Coaching',
+    subject: `Coaching-Fragebogen v${INTAKE_VERSION}`,
+    keywords: [INTAKE_KEYWORD],
+    intro: 'Bitte direkt in der PDF ausfüllen (iPhone: Datei in „Dateien“ öffnen; Mac: Vorschau; PC: Adobe Reader), speichern und an mich zurückschicken. Felder, die du nicht weißt, einfach leer lassen. Kommazahlen gehen mit Komma oder Punkt.',
+    sections: [...sections(), { title: '9. Einwilligung', rows: [[{ kind: 'consent', name: 'einwilligung', text: consentText(opts.coachName) }]] }],
+    outro: 'Danke! Bitte die ausgefüllte PDF speichern und zurückschicken.',
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -271,29 +138,6 @@ export interface IntakeResult {
   filled: number;
 }
 
-/** Zahl aus Freitext: „68,5“, „68.5“, „7.500“ (Tausenderpunkt), „ca. 2000 kcal“ */
-export const num = (s?: string) => {
-  if (!s) return undefined;
-  let t = s.replace(/\s/g, '');
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
-  else if (/^\D*\d{1,3}(\.\d{3})+\D*$/.test(t)) t = t.replace(/\./g, '');
-  const m = t.match(/-?\d+(\.\d+)?/);
-  return m ? Number(m[0]) : undefined;
-};
-/** TT.MM.JJJJ, T.M.JJ oder JJJJ-MM-TT → JJJJ-MM-TT */
-export function parseDate(s?: string): string | undefined {
-  if (!s) return undefined;
-  const t = s.trim();
-  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
-  if (!m) return undefined;
-  let y = Number(m[3]);
-  if (y < 100) y += y > (new Date().getFullYear() % 100) ? 1900 : 2000;
-  const d = Number(m[1]), mo = Number(m[2]);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return undefined;
-  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
 function cardioType(s: string): CardioType {
   const t = s.toLowerCase();
   if (/lauf|jogg|run/.test(t)) return 'laufen';
@@ -308,15 +152,7 @@ function cardioType(s: string): CardioType {
 
 /** Felder einer PDF auslesen (Name → Text bzw. gewählte Option bzw. 'ja' bei Häkchen) */
 export async function readPdfFields(bytes: ArrayBuffer | Uint8Array): Promise<Record<string, string>> {
-  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
-  const out: Record<string, string> = {};
-  for (const f of pdf.getForm().getFields()) {
-    const n = f.getName();
-    if (f instanceof PDFTextField) { const v = f.getText()?.trim(); if (v) out[n] = v; }
-    else if (f instanceof PDFCheckBox) { if (f.isChecked()) out[n] = 'ja'; }
-    else if (f instanceof PDFRadioGroup) { const v = f.getSelected(); if (v) out[n] = v; }
-  }
-  return out;
+  return (await readPdf(bytes)).fields;
 }
 
 export function intakeFromFields(v: Record<string, string>): IntakeResult {

@@ -1,0 +1,259 @@
+/**
+ * Baukasten für ausfüllbare PDFs (Fragebogen, Wochen-Check-in): Abschnitte aus Zeilen mit
+ * Textfeldern, Auswahl, Häkchen, Hinweisen und Info-Tabellen. Erzeugt mit pdf-lib im Browser.
+ */
+import { PDFCheckBox, PDFDocument, PDFRadioGroup, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+
+export type Opt = { value: string; label: string };
+export type Item =
+  /** Textfeld; w = Breite in Spalten eines 4er-Rasters */
+  | { kind: 'text'; name: string; label: string; w?: number; unit?: string; lines?: number; value?: string }
+  | { kind: 'radio'; name: string; label: string; options: Opt[] }
+  | { kind: 'checks'; label: string; options: { name: string; label: string }[]; cols?: number }
+  /** fette Zwischenzeile */
+  | { kind: 'note'; text: string }
+  /** normaler Absatz */
+  | { kind: 'para'; text: string }
+  /** Tabelle mit Bezeichnung → Wert (nur Anzeige) */
+  | { kind: 'info'; pairs: [string, string][]; cols?: 1 | 2 }
+  /** Tabelle zum Ausfüllen: eine Zeile je Eintrag (z. B. Wochentag); Feldname name_spalte_zeile (ab 0) */
+  | { kind: 'table'; name: string; rowLabels: string[]; cols: { key: string; label: string; type: 'text' | 'check'; w?: number }[] }
+  /** Einwilligung: Häkchen, Text, Datum + Name */
+  | { kind: 'consent'; name: string; text: string };
+export type Row = Item[];
+export interface Section { title: string; rows: Row[] }
+
+export const yesNo: Opt[] = [{ value: 'nein', label: 'Nein' }, { value: 'ja', label: 'Ja' }];
+export const scale5: Opt[] = ['1', '2', '3', '4', '5'].map(v => ({ value: v, label: v }));
+
+const A4 = { w: 595.28, h: 841.89 };
+const M = 42;
+const BRAND = rgb(0.06, 0.46, 0.43);
+const GREY = rgb(0.4, 0.45, 0.5);
+const INK = rgb(0.15, 0.18, 0.22);
+const LINE = rgb(0.8, 0.84, 0.88);
+const FIELD_BG = rgb(0.96, 0.98, 0.98);
+const INFO_BG = rgb(0.93, 0.97, 0.96);
+
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const t = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(t, size) > width && line) { out.push(line); line = word; } else line = t;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** Zeichen, die die Standardschrift (WinAnsi) nicht kann, ersetzen */
+export const pdfSafe = (s: string) => s
+  .replace(/[→⇒]/g, '->').replace(/[≈]/g, 'ca.').replace(/[≥]/g, '>=').replace(/[≤]/g, '<=').replace(/[−]/g, '-')
+  .replace(/[✓✔]/g, 'ok').replace(/[✗✘]/g, 'x').replace(/[^\u0000-ÿ€„“”‚‘’–—…•™]/g, '');
+
+export async function buildFormPdf(opts: {
+  coachName?: string; title: string; intro?: string; sections: Section[]; keywords: string[]; subject?: string; outro?: string;
+}): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(opts.title);
+  if (opts.subject) pdf.setSubject(opts.subject);
+  pdf.setKeywords(opts.keywords);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const form = pdf.getForm();
+  const contentW = A4.w - 2 * M;
+
+  let page: PDFPage = pdf.addPage([A4.w, A4.h]);
+  let y = A4.h - M;
+  const newPage = () => { page = pdf.addPage([A4.w, A4.h]); y = A4.h - M; };
+  const need = (h: number) => { if (y - h < M + 20) newPage(); };
+  const text = (s: string, x: number, yy: number, size = 9, f = font, color = GREY) => page.drawText(pdfSafe(s), { x, y: yy, size, font: f, color });
+  const textField = (name: string, x: number, yy: number, w: number, h: number, multiline = false, value?: string) => {
+    const tf = form.createTextField(name);
+    if (multiline) tf.enableMultiline();
+    if (value) tf.setText(value);
+    tf.addToPage(page, { x, y: yy, width: w, height: h, font, borderColor: LINE, borderWidth: 0.8, backgroundColor: FIELD_BG });
+    tf.setFontSize(multiline ? 9 : 10);
+  };
+
+  // Kopf
+  text(opts.coachName?.trim() || 'Coaching', M, y - 12, 10, bold, BRAND);
+  text(opts.title, M, y - 38, 20, bold, rgb(0.07, 0.09, 0.13));
+  y -= 60;
+  if (opts.intro) { for (const l of wrap(pdfSafe(opts.intro), font, 9, contentW)) { text(l, M, y, 9); y -= 12; } y -= 6; }
+
+  for (const sec of opts.sections) {
+    need(70);
+    y -= 10;
+    text(sec.title, M, y - 12, 12, bold, BRAND);
+    page.drawLine({ start: { x: M, y: y - 17 }, end: { x: A4.w - M, y: y - 17 }, thickness: 0.6, color: LINE });
+    y -= 26;
+    for (const row of sec.rows) {
+      const it0 = row[0];
+      if (it0.kind === 'note') { need(16); text(it0.text, M, y - 10, 9, bold); y -= 16; continue; }
+      if (it0.kind === 'para') {
+        const ls = wrap(pdfSafe(it0.text), font, 9, contentW);
+        need(ls.length * 12 + 4);
+        for (const l of ls) { text(l, M, y - 9, 9, font, INK); y -= 12; }
+        y -= 4;
+        continue;
+      }
+      if (it0.kind === 'info') {
+        const cols = it0.cols ?? 2;
+        const colW = contentW / cols;
+        const rows = Math.ceil(it0.pairs.length / cols);
+        need(rows * 18 + 8);
+        page.drawRectangle({ x: M, y: y - rows * 18 - 6, width: contentW, height: rows * 18 + 6, color: INFO_BG });
+        it0.pairs.forEach(([k, v], i) => {
+          const cx = M + (i % cols) * colW + 8, cy = y - 15 - Math.floor(i / cols) * 18;
+          text(k, cx, cy, 8.5);
+          const vw = bold.widthOfTextAtSize(pdfSafe(v), 10);
+          text(v, Math.max(cx + 4 + font.widthOfTextAtSize(pdfSafe(k), 8.5) + 6, cx + colW - 16 - vw), cy, 10, bold, INK);
+        });
+        y -= rows * 18 + 14;
+        continue;
+      }
+      if (it0.kind === 'table') {
+        const labelW = 62;
+        const tw = it0.cols.reduce((a, c) => a + (c.w ?? 1), 0);
+        const unit = (contentW - labelW) / tw;
+        const heads = it0.cols.map(c => wrap(pdfSafe(c.label), font, 8, (c.w ?? 1) * unit - 4));
+        const headH = Math.max(...heads.map(h => h.length)) * 10 + 4;
+        const rowH = 20;
+        need(headH + it0.rowLabels.length * rowH + 8);
+        let x = M + labelW;
+        it0.cols.forEach((c, i) => {
+          const cw = (c.w ?? 1) * unit;
+          heads[i].forEach((l, j) => {
+            const lw = font.widthOfTextAtSize(l, 8);
+            page.drawText(l, { x: x + (cw - lw) / 2, y: y - 8 - j * 10, size: 8, font, color: GREY });
+          });
+          x += cw;
+        });
+        y -= headH;
+        it0.rowLabels.forEach((rl, r) => {
+          if (r % 2 === 0) page.drawRectangle({ x: M, y: y - rowH, width: contentW, height: rowH, color: rgb(0.975, 0.98, 0.985) });
+          text(rl, M + 4, y - 13, 9, bold, INK);
+          let cx = M + labelW;
+          for (const c of it0.cols) {
+            const cw = (c.w ?? 1) * unit;
+            const fname = `${it0.name}_${c.key}_${r}`;
+            if (c.type === 'check') form.createCheckBox(fname).addToPage(page, { x: cx + cw / 2 - 6, y: y - 16, width: 12, height: 12, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+            else textField(fname, cx + 3, y - 17, cw - 6, 14);
+            cx += cw;
+          }
+          y -= rowH;
+        });
+        y -= 10;
+        continue;
+      }
+      if (it0.kind === 'consent') {
+        const ct = wrap(pdfSafe(it0.text), font, 9, contentW - 20);
+        need(ct.length * 12 + 60);
+        const cb = form.createCheckBox(it0.name);
+        cb.addToPage(page, { x: M, y: y - 9, width: 12, height: 12, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+        for (const l of ct) { text(l, M + 20, y - 7, 9, font, INK); y -= 12; }
+        y -= 8;
+        text('Datum (TT.MM.JJJJ)', M, y - 9, 8.5);
+        text('Name (gilt als Unterschrift)', M + 170, y - 9, 8.5);
+        textField(`${it0.name}_datum`, M, y - 30, 150, 16);
+        textField(`${it0.name}_name`, M + 170, y - 30, contentW - 170, 16);
+        y -= 44;
+        continue;
+      }
+      if (it0.kind === 'checks') {
+        const cols = it0.cols ?? 3;
+        need(30 + Math.ceil(it0.options.length / cols) * 16);
+        text(it0.label, M, y - 9, 8.5);
+        let cx = M, cy = y - 26;
+        const colW = contentW / cols;
+        it0.options.forEach((o, i) => {
+          if (i > 0 && i % cols === 0) { cx = M; cy -= 16; }
+          form.createCheckBox(o.name).addToPage(page, { x: cx, y: cy - 1, width: 11, height: 11, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+          text(o.label, cx + 16, cy + 1, 9, font, INK);
+          cx += colW;
+        });
+        y = cy - 18;
+        continue;
+      }
+      if (it0.kind === 'radio') {
+        need(36);
+        text(it0.label, M, y - 9, 8.5);
+        const rg = form.createRadioGroup(it0.name);
+        let cx = M;
+        for (const o of it0.options) {
+          const lw = font.widthOfTextAtSize(pdfSafe(o.label), 9);
+          if (cx + 16 + lw > A4.w - M) break;
+          rg.addOptionToPage(o.value, page, { x: cx, y: y - 27, width: 11, height: 11, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+          text(o.label, cx + 16, y - 25, 9, font, INK);
+          cx += 16 + lw + 18;
+        }
+        y -= 36;
+        continue;
+      }
+      // Textfelder nebeneinander (Raster aus 4 Spalten)
+      const items = row as Extract<Item, { kind: 'text' }>[];
+      const rowH = Math.max(...items.map(it => 30 + ((it.lines ?? 1) - 1) * 12));
+      need(rowH + 6);
+      const gap = 10;
+      const colW = (contentW - 3 * gap) / 4;
+      let x = M;
+      for (const it of items) {
+        const span = Math.min(4, it.w ?? 1);
+        const fieldW = span * colW + (span - 1) * gap;
+        text(it.label, x, y - 9, 8.5);
+        const h = 16 + ((it.lines ?? 1) - 1) * 12;
+        const unitW = it.unit ? font.widthOfTextAtSize(it.unit, 9) + 6 : 0;
+        textField(it.name, x, y - 14 - h, fieldW - unitW, h, (it.lines ?? 1) > 1, it.value);
+        if (it.unit) text(it.unit, x + fieldW - unitW + 4, y - 14 - h + 4, 9);
+        x += fieldW + gap;
+      }
+      y -= rowH + 6;
+    }
+  }
+  if (opts.outro) { need(20); text(opts.outro, M, y - 8, 9, bold, BRAND); }
+
+  const pages = pdf.getPages();
+  pages.forEach((pg, i) => pg.drawText(`Seite ${i + 1} von ${pages.length}`, { x: A4.w - M - 60, y: 22, size: 8, font, color: GREY }));
+  return pdf.save();
+}
+
+/** Felder einer PDF auslesen (Name → Text bzw. gewählte Option bzw. 'ja' bei Häkchen) und die Stichwörter */
+export async function readPdf(bytes: ArrayBuffer | Uint8Array): Promise<{ fields: Record<string, string>; keywords: string }> {
+  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const fields: Record<string, string> = {};
+  for (const f of pdf.getForm().getFields()) {
+    const n = f.getName();
+    if (f instanceof PDFTextField) { const v = f.getText()?.trim(); if (v) fields[n] = v; }
+    else if (f instanceof PDFCheckBox) { if (f.isChecked()) fields[n] = 'ja'; }
+    else if (f instanceof PDFRadioGroup) { const v = f.getSelected(); if (v) fields[n] = v; }
+  }
+  return { fields, keywords: pdf.getKeywords() ?? '' };
+}
+
+/** Zahl aus Freitext: „68,5“, „68.5“, „7.500“ (Tausenderpunkt), „ca. 2000 kcal“ */
+export const num = (s?: string) => {
+  if (!s) return undefined;
+  let t = s.replace(/\s/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\D*\d{1,3}(\.\d{3})+\D*$/.test(t)) t = t.replace(/\./g, '');
+  const m = t.match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : undefined;
+};
+
+/** TT.MM.JJJJ, T.M.JJ oder JJJJ-MM-TT → JJJJ-MM-TT */
+export function parseDate(s?: string): string | undefined {
+  if (!s) return undefined;
+  const t = s.trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
+  if (!m) return undefined;
+  let y = Number(m[3]);
+  if (y < 100) y += y > (new Date().getFullYear() % 100) ? 1900 : 2000;
+  const d = Number(m[1]), mo = Number(m[2]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return undefined;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}

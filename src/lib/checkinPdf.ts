@@ -1,0 +1,235 @@
+/**
+ * Wochen-Bogen: oben die Ziele für die kommende Woche, darunter der Check-in zum Ausfüllen
+ * (pro Tag Gewicht, Kalorien, Protein, Schritte, Training; dazu Schlaf, Hunger, Energie, Umfänge).
+ * Der Klient füllt die PDF über die Woche aus und schickt sie zurück; die App liest sie lokal ein.
+ */
+import type { CheckInRecord } from '../data/types';
+import { buildFormPdf, num, parseDate, readPdf, scale5, type Section } from './pdfForm';
+
+export const CHECKIN_VERSION = 1;
+export const CHECKIN_KEYWORD = `coaching-checkin-v${CHECKIN_VERSION}`;
+
+export interface WeekGoals {
+  phaseLabel: string;
+  kcal: number;
+  proteinG: number;
+  fatG: number;
+  carbsG: number;
+  steps?: number;
+  sessions?: number;
+  /** Tempo in % Körpergewicht pro Woche */
+  ratePct: number;
+  /** aktueller 7-Tage-Schnitt */
+  weightKg?: number;
+}
+
+export interface WeekSheetInput {
+  coachName?: string;
+  clientId: string;
+  clientName: string;
+  /** Tag des nächsten Check-ins; die Tabelle umfasst die 7 Tage bis einschließlich diesem Tag */
+  checkInDate: string;
+  goals?: WeekGoals;
+  note?: string;
+  cycle?: boolean;
+}
+
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const addDays = (iso: string, d: number) => new Date(Date.parse(iso) + d * 864e5).toISOString().slice(0, 10);
+const de = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+const deFull = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+const n = (v: number, d = 0) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const r10 = (v: number) => Math.round(v / 10) * 10;
+const signed = (v: number, d: number) => `${v > 0 ? '+' : v < 0 ? '-' : '±'}${n(Math.abs(v), d)}`;
+
+export function weekDays(checkInDate: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => addDays(checkInDate, i - 6));
+}
+
+const DAY_COLS = [
+  { key: 'gewicht', label: 'Gewicht morgens (kg)', type: 'text', w: 1.1 },
+  { key: 'kcal', label: 'Kalorien', type: 'text', w: 1 },
+  { key: 'kcalok', label: 'Kalorien-Ziel eingehalten', type: 'check', w: 0.95 },
+  { key: 'protein', label: 'Protein (g)', type: 'text', w: 0.85 },
+  { key: 'proteinok', label: 'Protein-Ziel erreicht', type: 'check', w: 0.85 },
+  { key: 'schritte', label: 'Schritte', type: 'text', w: 1 },
+  { key: 'training', label: 'Krafttraining gemacht', type: 'check', w: 0.75 },
+] as const;
+
+function sheetSections(x: WeekSheetInput): Section[] {
+  const days = weekDays(x.checkInDate);
+  const out: Section[] = [];
+  const g = x.goals;
+  if (g) {
+    const pairs: [string, string][] = [
+      ['Kalorien pro Tag', `${n(r10(g.kcal))} kcal`],
+      ['Protein', `${n(g.proteinG)} g`],
+      ['Fett', `${n(g.fatG)} g`],
+      ['Kohlenhydrate', `${n(g.carbsG)} g`],
+    ];
+    if (g.steps) pairs.push(['Schritte pro Tag', `mind. ${n(g.steps)}`]);
+    if (g.sessions) pairs.push(['Krafttraining', `${n(g.sessions)}x pro Woche`]);
+    if (g.weightKg) {
+      const kg = g.weightKg * g.ratePct / 100;
+      pairs.push(['Gewicht Ziel-Tempo', `${signed(g.ratePct, 1)} % (${signed(kg, 1)} kg)/Woche`]);
+      pairs.push(['Ø Gewicht nächste Woche', `ca. ${n(g.weightKg + kg, 1)} kg`]);
+    } else pairs.push(['Gewicht Ziel-Tempo', `${signed(g.ratePct, 1)} % pro Woche`]);
+    const rows: Section['rows'] = [
+      [{ kind: 'note', text: `Phase: ${g.phaseLabel}` }],
+      [{ kind: 'info', pairs }],
+    ];
+    if (x.note?.trim()) rows.push([{ kind: 'note', text: 'Von mir für dich:' }], [{ kind: 'para', text: x.note.trim() }]);
+    rows.push([{ kind: 'para', text: 'Das Gewicht schwankt von Tag zu Tag um 1 bis 2 kg (Wasser, Salz, Kohlenhydrate, Zyklus). Entscheidend ist der Wochenschnitt, nicht der einzelne Tag.' }]);
+    out.push({ title: `Deine Ziele bis ${de(x.checkInDate)}`, rows });
+  } else if (x.note?.trim()) {
+    out.push({ title: 'Von mir für dich', rows: [[{ kind: 'para', text: x.note.trim() }]] });
+  }
+  out.push({
+    title: 'Jeden Tag',
+    rows: [
+      [{ kind: 'para', text: 'Gewicht morgens nach dem Toilettengang, vor dem Essen. Zahlen sind am genauesten; wenn du nicht trackst, reicht das Häkchen. Leere Felder sind okay.' }],
+      [{ kind: 'table', name: 'tag', rowLabels: days.map(d => `${WD[new Date(d).getUTCDay()]} ${de(d)}`), cols: DAY_COLS.map(c => ({ ...c })) }],
+    ],
+  });
+  const week: Section['rows'] = [
+    [{ kind: 'text', name: 'datum', label: 'Check-in am (TT.MM.JJJJ)', w: 2, value: deFull(x.checkInDate) }, { kind: 'text', name: 'schlaf', label: 'Schlaf pro Nacht (Ø)', unit: 'Std.', w: 2 }],
+    [{ kind: 'radio', name: 'hunger', label: 'Hunger (1 = kaum, 5 = ständig)', options: scale5 }],
+    [{ kind: 'radio', name: 'energie', label: 'Energie (1 = sehr müde, 5 = top)', options: scale5 }],
+    [{ kind: 'radio', name: 'leistung', label: 'Training im Vergleich zur Vorwoche', options: [{ value: 'besser', label: 'Stärker' }, { value: 'gleich', label: 'Gleich' }, { value: 'schlechter', label: 'Schwächer' }] }],
+  ];
+  if (x.cycle) week.push([{ kind: 'radio', name: 'zyklus', label: 'Zyklus gerade', options: [
+    { value: 'menstruation', label: 'Periode' }, { value: 'follikel', label: 'Nach der Periode' }, { value: 'eisprung', label: 'Eisprung' }, { value: 'luteal', label: '2. Hälfte (vor der Periode)' },
+  ] }]);
+  out.push({ title: 'Diese Woche', rows: week });
+  out.push({
+    title: 'Messungen (optional)',
+    rows: [
+      [{ kind: 'text', name: 'taille', label: 'Taille (Bauchnabel)', unit: 'cm' }, { kind: 'text', name: 'huefte', label: 'Hüfte', unit: 'cm' }, { kind: 'text', name: 'brust', label: 'Brust', unit: 'cm' }, { kind: 'text', name: 'hals', label: 'Hals', unit: 'cm' }],
+      [{ kind: 'text', name: 'arm', label: 'Arm', unit: 'cm' }, { kind: 'text', name: 'oberschenkel', label: 'Oberschenkel', unit: 'cm' }, { kind: 'text', name: 'kfa', label: 'Körperfett', unit: '%' }],
+      [{ kind: 'radio', name: 'kfa_methode', label: 'Körperfett gemessen mit', options: [
+        { value: 'dexa', label: 'DEXA' }, { value: 'caliper', label: 'Caliper' }, { value: 'bia', label: 'Waage (BIA)' }, { value: 'visual', label: 'Geschätzt' },
+      ] }],
+    ],
+  });
+  out.push({ title: 'Wie lief die Woche?', rows: [[{ kind: 'text', name: 'notiz', label: 'Was lief gut, was war schwer? Fragen an mich?', w: 4, lines: 4 }]] });
+  return out;
+}
+
+export function checkInFileName(clientName: string, checkInDate: string) {
+  const safe = clientName.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'Klient';
+  return `Wochen-Check-in_${safe}_${checkInDate}.pdf`;
+}
+
+export function generateCheckInPdf(x: WeekSheetInput): Promise<Uint8Array> {
+  const kw = [CHECKIN_KEYWORD, `client:${x.clientId}`, `checkin:${x.checkInDate}`];
+  if (x.goals) kw.push(`kcal:${Math.round(x.goals.kcal)}`, `protein:${Math.round(x.goals.proteinG)}`);
+  return buildFormPdf({
+    coachName: x.coachName,
+    title: `Wochen-Check-in ${x.clientName.trim()}`.trim(),
+    subject: `Coaching-Wochen-Check-in v${CHECKIN_VERSION}`,
+    keywords: kw,
+    intro: `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Bitte direkt in der PDF ausfüllen (iPhone: in „Dateien“ öffnen; Mac: Vorschau; PC: Adobe Reader), am besten jeden Tag kurz. Vor unserem Check-in speichern und an mich zurückschicken.`,
+    sections: sheetSections(x),
+    outro: 'Danke! Bitte speichern und zurückschicken.',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Einlesen
+
+export interface CheckInImport {
+  clientId?: string;
+  /** Felder für den Check-in (ohne id/clientId/updatedAt) */
+  draft: Omit<CheckInRecord, 'id' | 'clientId' | 'updatedAt'>;
+  warnings: string[];
+  filled: number;
+}
+
+const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+
+export function checkInFromFields(v: Record<string, string>, keywords = ''): CheckInImport {
+  const warnings: string[] = [];
+  const kw = (k: string) => keywords.match(new RegExp(`(?:^|\\s)${k}:(\\S+)`))?.[1];
+  const clientId = kw('client');
+  const targetKcal = num(kw('kcal')), targetProtein = num(kw('protein'));
+  const date = parseDate(v.datum) ?? kw('checkin');
+  if (v.datum && !parseDate(v.datum)) warnings.push(`Datum „${v.datum}“ nicht lesbar: Datum des Bogens genommen.`);
+  const draft: CheckInImport['draft'] = { date: date ?? '' };
+
+  const val = (k: string, label: string, min: number, max: number) => {
+    const x = num(v[k]);
+    if (v[k] && x == null) { warnings.push(`${label}: „${v[k]}“ nicht lesbar.`); return undefined; }
+    if (x != null && (x < min || x > max)) { warnings.push(`${label}: ${v[k]} wirkt unplausibel, weggelassen.`); return undefined; }
+    return x;
+  };
+
+  // Tage
+  const weights: number[] = [], kcals: number[] = [], prots: number[] = [], steps: number[] = [];
+  let kcalTicks = 0, protTicks = 0, sessions = 0, dayInfo = false, kcalNoInfo = 0, protNoInfo = 0;
+  for (let i = 0; i < 7; i++) {
+    const f = (c: string) => `tag_${c}_${i}`;
+    const day = `Tag ${i + 1}`;
+    const w = val(f('gewicht'), `Gewicht ${day}`, 30, 300); if (w != null) weights.push(w);
+    const k = val(f('kcal'), `Kalorien ${day}`, 300, 10000);
+    if (k != null) kcals.push(k);
+    else if (v[f('kcalok')] && targetKcal) { kcals.push(targetKcal); kcalTicks++; }
+    else kcalNoInfo++;
+    const p = val(f('protein'), `Protein ${day}`, 0, 600);
+    if (p != null) prots.push(p);
+    else if (v[f('proteinok')] && targetProtein) { prots.push(targetProtein); protTicks++; }
+    else protNoInfo++;
+    const s = val(f('schritte'), `Schritte ${day}`, 0, 100000); if (s != null) steps.push(s);
+    if (v[f('training')]) sessions++;
+    if ([w, k, p, s].some(x => x != null) || ['kcalok', 'proteinok', 'training'].some(c => v[f(c)])) dayInfo = true;
+  }
+  if (weights.length) draft.dailyWeightsKg = weights;
+  if (kcals.length) {
+    draft.avgKcal = r10(avg(kcals));
+    if (kcalTicks) warnings.push(`Kalorien: an ${kcalTicks} Tag${kcalTicks > 1 ? 'en' : ''} nur „Ziel eingehalten“ angehakt, dort mit dem Ziel (${n(targetKcal!)} kcal) gerechnet.`);
+    if (kcalNoInfo) warnings.push(`Kalorien: an ${kcalNoInfo} Tag${kcalNoInfo > 1 ? 'en' : ''} weder Wert noch Häkchen. Ø nur aus ${kcals.length} Tagen, liegt real eher höher.`);
+  }
+  if (prots.length) {
+    draft.avgProteinG = Math.round(avg(prots));
+    if (protTicks) warnings.push(`Protein: an ${protTicks} Tag${protTicks > 1 ? 'en' : ''} nur abgehakt, dort mit dem Ziel (${n(targetProtein!)} g) gerechnet.`);
+    if (protNoInfo && protNoInfo < 7) warnings.push(`Protein: an ${protNoInfo} Tag${protNoInfo > 1 ? 'en' : ''} keine Angabe. Ø nur aus ${prots.length} Tagen.`);
+  }
+  if (!targetKcal && Object.keys(v).some(k => /^tag_(kcalok|proteinok)_/.test(k))) warnings.push('Häkchen bei Kalorien/Protein ohne Ziel im Bogen: nicht verrechnet.');
+  if (steps.length) draft.avgSteps = Math.round(avg(steps));
+  if (dayInfo) draft.trainingSessions = sessions;
+  if (weights.length && weights.length < 4) warnings.push(`Nur ${weights.length} Gewichtswert${weights.length > 1 ? 'e' : ''}: der Wochenschnitt ist unsicher.`);
+
+  // Woche
+  draft.sleepHours = val('schlaf', 'Schlaf', 2, 14);
+  const h = num(v.hunger); if (h) draft.hunger = h;
+  const e = num(v.energie); if (e) draft.energy = e;
+  if (v.leistung === 'besser' || v.leistung === 'gleich' || v.leistung === 'schlechter') draft.performance = v.leistung;
+  if (v.zyklus) draft.cyclePhase = v.zyklus as CheckInRecord['cyclePhase'];
+  draft.waistCm = val('taille', 'Taille', 40, 200);
+  draft.hipCm = val('huefte', 'Hüfte', 50, 200);
+  draft.chestCm = val('brust', 'Brust', 50, 200);
+  draft.neckCm = val('hals', 'Hals', 20, 70);
+  draft.armCm = val('arm', 'Arm', 15, 70);
+  draft.thighCm = val('oberschenkel', 'Oberschenkel', 30, 110);
+  draft.bodyFatPct = val('kfa', 'Körperfett', 3, 60);
+  if (draft.bodyFatPct != null) {
+    if (v.kfa_methode) draft.bodyFatMethod = v.kfa_methode as CheckInRecord['bodyFatMethod'];
+    else { draft.bodyFatMethod = 'visual'; warnings.push('Körperfett ohne Messmethode: als „geschätzt“ übernommen.'); }
+  }
+  if (v.notiz) draft.note = v.notiz;
+  for (const k of Object.keys(draft) as (keyof typeof draft)[]) if (draft[k] === undefined) delete draft[k];
+
+  const filled = Object.keys(v).filter(k => k !== 'datum').length;
+  return { clientId, draft, warnings, filled };
+}
+
+export async function parseCheckInPdf(bytes: ArrayBuffer | Uint8Array): Promise<CheckInImport> {
+  const { fields, keywords } = await readPdf(bytes);
+  return checkInFromFields(fields, keywords);
+}
+
+/** Welche Art Bogen ist das (aus den Stichwörtern der PDF)? */
+export function pdfKind(keywords: string): 'checkin' | 'fragebogen' | 'unbekannt' {
+  if (keywords.includes('coaching-checkin-')) return 'checkin';
+  if (keywords.includes('coaching-fragebogen-')) return 'fragebogen';
+  return 'unbekannt';
+}

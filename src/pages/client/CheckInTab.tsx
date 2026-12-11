@@ -1,18 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, Bar } from 'recharts';
-import { deleteCheckIn, newId, saveCheckIn, savePhase, todayIso } from '../../data/db';
+import { db, deleteCheckIn, newId, saveCheckIn, savePhase, todayIso } from '../../data/db';
 import { fmtDate } from '../../data/compute';
 import type { CheckInRecord, PhaseRecord } from '../../data/types';
-import { adherenceNote, daysBetween, weekWeight, weeklyTargets, type EngineConfig, type PhaseId, type TargetStatus, type WeeklyTarget } from '../../lib/engine';
+import { adherenceNote, daysBetween, phaseConfig, weekWeight, weeklyTargets, type EngineConfig, type PhaseId, type TargetStatus, type WeeklyTarget } from '../../lib/engine';
 import { Button, Card, Empty, Field, NumInput, Segmented, Select, TextArea, TextInput, Why, cx, kcal, n0, n1 } from '../../ui/kit';
 import { bfMethodOptions } from '../ClientForm';
 import type { TabProps } from './shared';
+import { NOT_FILLED, sharePdf } from '../../ui/IntakeButtons';
+import { useSettings } from '../../ui/hooks';
+import type { CheckInImport } from '../../lib/checkinPdf';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 
 const PERF = { besser: '↑', gleich: '→', schlechter: '↓' } as const;
-const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+/** Wochentage der 7 Tage bis einschließlich zum Check-in-Tag */
+const weekLabels = (date: string) => Array.from({ length: 7 }, (_, i) => {
+  const t = Date.parse(date) + (i - 6) * 864e5;
+  return Number.isNaN(t) ? String(i + 1) : WD[new Date(t).getUTCDay()];
+});
 
-function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDone: () => void; cycle?: boolean }) {
+function CheckInForm({ initial, onDone, cycle, notice }: { initial: CheckInRecord; onDone: () => void; cycle?: boolean; notice?: string[] }) {
   const [c, setC] = useState<CheckInRecord>(initial);
   const [daily, setDaily] = useState(!!initial.dailyWeightsKg?.length);
   const set = <K extends keyof CheckInRecord>(k: K, v: CheckInRecord[K]) => setC(p => ({ ...p, [k]: v }));
@@ -25,8 +34,14 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
     onDone();
   };
   return (
-    <Card title={initial.updatedAt ? 'Check-in bearbeiten' : 'Neuer Check-in'}>
+    <Card title={notice ? 'Check-in aus PDF prüfen' : initial.updatedAt ? 'Check-in bearbeiten' : 'Neuer Check-in'}>
       <div className="space-y-4">
+        {notice && (
+          <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">
+            <p className="font-medium">Aus dem Wochen-Bogen übernommen. Bitte kurz prüfen und speichern.</p>
+            {notice.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-5">{notice.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+          </div>
+        )}
         <Field label="Datum"><TextInput type="date" value={c.date} onChange={v => set('date', v)} /></Field>
         <div className="rounded-xl bg-slate-50 p-3">
           <div className="mb-2 flex items-center justify-between">
@@ -36,8 +51,8 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
           {daily ? (
             <>
               <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
-                {DAYS.map((d, i) => (
-                  <Field key={d} label={d}><NumInput value={dw[i]} onChange={v => { const a = [...dw]; a[i] = v ?? 0; set('dailyWeightsKg', a); }} /></Field>
+                {weekLabels(c.date).map((d, i) => (
+                  <Field key={i} label={d}><NumInput value={dw[i]} onChange={v => { const a = [...dw]; a[i] = v ?? 0; set('dailyWeightsKg', a); }} /></Field>
                 ))}
               </div>
               <p className="mt-2 text-sm">7-Tage-Schnitt: <b>{avg != null ? n1(avg) : '–'} kg</b></p>
@@ -52,7 +67,7 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
           <Field label="KFA (optional)"><NumInput value={c.bodyFatPct} onChange={v => set('bodyFatPct', v)} unit="%" /></Field>
           {c.bodyFatPct != null && <Field label="Messmethode"><Select value={c.bodyFatMethod} onChange={v => set('bodyFatMethod', v)} options={bfMethodOptions} /></Field>}
         </div>
-        <details className="rounded-xl bg-slate-50 p-3">
+        <details className="rounded-xl bg-slate-50 p-3" open={[initial.waistCm, initial.hipCm, initial.neckCm, initial.chestCm, initial.armCm, initial.thighCm].some(x => x != null) || undefined}>
           <summary className="cursor-pointer font-medium">Umfänge</summary>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Field label="Taille/Bauch"><NumInput value={c.waistCm} onChange={v => set('waistCm', v)} unit="cm" /></Field>
@@ -72,7 +87,7 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
         {cycle && <Field label="Zyklusphase"><Select value={c.cyclePhase} onChange={v => set('cyclePhase', v)} options={[
           { value: 'menstruation', label: 'Menstruation' }, { value: 'follikel', label: 'Follikelphase' }, { value: 'eisprung', label: 'Eisprung' }, { value: 'luteal', label: 'Lutealphase (2. Hälfte)' },
         ]} /></Field>}
-        <Field label="Notiz"><TextArea value={c.note} onChange={v => set('note', v)} /></Field>
+        <Field label="Notiz"><TextArea value={c.note} onChange={v => set('note', v)} rows={notice && c.note ? 4 : 2} /></Field>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onDone}>Abbrechen</Button>
           <Button onClick={save}>Speichern</Button>
@@ -80,6 +95,69 @@ function CheckInForm({ initial, onDone, cycle }: { initial: CheckInRecord; onDon
       </div>
     </Card>
   );
+}
+
+
+const addDaysIso = (iso: string, d: number) => new Date(Date.parse(iso) + d * 864e5).toISOString().slice(0, 10);
+
+/** Wochen-Bogen: Ziele der laufenden Phase + Check-in zum Ausfüllen als PDF senden */
+function SendSheet({ client, full, cfg, onClose }: Pick<TabProps, 'client' | 'full' | 'cfg'> & { onClose: () => void }) {
+  const settings = useSettings();
+  const [date, setDate] = useState(addDaysIso(todayIso(), 7));
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const p = full.activePhase;
+  const steps = p ? full.result.phases[p.phase]?.split.steps : undefined;
+  const sessions = client.profile.strengthSessionsPerWeek;
+  const pending = full.suggestion && full.suggestion.kcalChange !== 0;
+  const send = async () => {
+    setBusy(true);
+    try {
+      const { generateCheckInPdf, checkInFileName } = await import('../../lib/checkinPdf');
+      const bytes = await generateCheckInPdf({
+        coachName: settings?.coachName, clientId: client.id, clientName: client.name, checkInDate: date, note, cycle: client.profile.sex === 'f' && client.profile.cycleTracking,
+        goals: p ? {
+          phaseLabel: p.planLabel ?? phaseConfig(p.phase, cfg).label, kcal: p.kcal, proteinG: p.proteinG, fatG: p.fatG, carbsG: p.carbsG,
+          steps, sessions, ratePct: p.targetRatePct, weightKg: full.cur.weightKg,
+        } : undefined,
+      });
+      await sharePdf(bytes, checkInFileName(client.name, date), 'Wochen-Check-in');
+    } finally { setBusy(false); }
+  };
+  return (
+    <Card title="Wochen-Bogen senden" action={<button className="px-1 text-slate-500" onClick={onClose} aria-label="Schließen">✕</button>}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">Eine PDF: oben die Ziele bis zum nächsten Check-in, darunter pro Tag Gewicht, Kalorien, Protein, Schritte und Training zum Eintragen oder Abhaken. Ausgefüllt zurück, dann hier über „Check-in aus PDF“ einlesen.</p>
+        {p ? (
+          <div className="tabular rounded-xl bg-slate-50 px-3 py-2 text-sm">
+            <b>{p.planLabel ?? phaseConfig(p.phase, cfg).label}</b>: {kcal(p.kcal)} kcal · P {n0(p.proteinG)} g · F {n0(p.fatG)} g · KH {n0(p.carbsG)} g
+            {steps ? <> · {n0(steps)} Schritte</> : null}{sessions ? <> · {sessions}× Kraft</> : null}
+          </div>
+        ) : <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Keine laufende Phase: Der Bogen enthält nur den Check-in, keine Ziele.</p>}
+        {full.phaseDue && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">⚠️ Laut Plan ist ein Phasenwechsel fällig. Erst wechseln, dann senden, sonst stehen die alten Ziele im Bogen.</p>}
+        {pending && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">⚠️ Die empfohlene Kalorien-Anpassung ist noch nicht übernommen.</p>}
+        <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
+          <Field label="Nächster Check-in am"><TextInput type="date" value={date} onChange={setDate} /></Field>
+          <Field label="Notiz für den Klienten (optional)"><TextArea value={note} onChange={setNote} placeholder="z. B. Fokus diese Woche: Protein zum Frühstück" /></Field>
+        </div>
+        <div className="flex justify-end"><Button disabled={busy || !date} onClick={send}>{busy ? 'Erstellt …' : '📤 PDF senden'}</Button></div>
+      </div>
+    </Card>
+  );
+}
+
+/** Eingelesenen Bogen in einen Check-in zum Prüfen umwandeln */
+async function draftFromImport(r: CheckInImport, clientId: string, checkIns: CheckInRecord[]): Promise<{ rec: CheckInRecord; notice: string[] }> {
+  const notice = [...r.warnings];
+  if (r.clientId && r.clientId !== clientId) {
+    const other = await db.clients.get(r.clientId);
+    notice.unshift(`⚠️ Dieser Bogen wurde für ${other ? `„${other.name}“` : 'einen anderen Klienten'} erstellt. Nur speichern, wenn er wirklich hierher gehört.`);
+  }
+  const date = r.draft.date || todayIso();
+  if (!r.draft.date) notice.push('Kein Datum im Bogen: heute eingetragen.');
+  const existing = checkIns.find(c => c.date === date);
+  if (existing) notice.push(`Für den ${fmtDate(date)} gibt es schon einen Check-in: Werte aus der PDF überschreiben ihn beim Speichern.`);
+  return { rec: { ...(existing ?? { id: newId(), clientId, updatedAt: 0 }), ...r.draft, date }, notice };
 }
 
 const ST: Record<TargetStatus, { sym: string; cls: string; txt: string }> = {
@@ -124,7 +202,46 @@ function TargetDots({ t }: { t: WeeklyTarget[] }) {
 
 export default function CheckInTab({ client, checkIns, phases, full, cfg }: TabProps) {
   const [editing, setEditing] = useState<CheckInRecord | null>(null);
+  const [notice, setNotice] = useState<string[]>();
+  const [sending, setSending] = useState(false);
+  const [importError, setImportError] = useState<string>();
   const [dismissed, setDismissed] = useState(false);
+  const location = useLocation();
+  const nav = useNavigate();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const openImport = async (r: CheckInImport) => {
+    const { rec, notice } = await draftFromImport(r, client.id, checkIns);
+    setNotice(notice); setEditing(rec);
+  };
+  // aus der Klientenliste eingelesen
+  const fromList = (location.state as { checkinImport?: CheckInImport } | null)?.checkinImport;
+  useEffect(() => {
+    if (!fromList) return;
+    nav('.', { replace: true, state: null });
+    void openImport(fromList);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromList]);
+  const onFile = async (f?: File) => {
+    if (!f) return;
+    setImportError(undefined);
+    try {
+      const { readPdf } = await import('../../lib/pdfForm');
+      const { checkInFromFields, pdfKind } = await import('../../lib/checkinPdf');
+      const { fields, keywords } = await readPdf(await f.arrayBuffer());
+      const kind = pdfKind(keywords);
+      if (kind === 'fragebogen') setImportError('Das ist ein Fragebogen, kein Wochen-Check-in. Fragebögen in der Klientenliste einlesen.');
+      else if (kind === 'unbekannt') setImportError('Diese PDF ist kein Wochen-Check-in aus dieser App.');
+      else {
+        const r = checkInFromFields(fields, keywords);
+        if (r.filled < 2) setImportError(NOT_FILLED);
+        else await openImport(r);
+      }
+    } catch {
+      setImportError('Die Datei konnte nicht gelesen werden.');
+    } finally {
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
   const cc = useChartColors();
   const { activePhase, suggestion } = full;
 
@@ -162,7 +279,7 @@ export default function CheckInTab({ client, checkIns, phases, full, cfg }: TabP
     });
   };
 
-  if (editing) return <CheckInForm initial={editing} onDone={() => setEditing(null)} cycle={client.profile.cycleTracking} />;
+  if (editing) return <CheckInForm key={editing.id} initial={editing} notice={notice} onDone={() => { setEditing(null); setNotice(undefined); }} cycle={client.profile.cycleTracking} />;
 
   const hasAny = (k: keyof (typeof data)[number]) => data.some(d => d[k] != null);
   const last = checkIns[checkIns.length - 1];
@@ -171,10 +288,17 @@ export default function CheckInTab({ client, checkIns, phases, full, cfg }: TabP
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Check-ins</h2>
-        <Button onClick={startNew}>+ Check-in</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" small onClick={() => setSending(s => !s)}>📤 Wochen-Bogen senden</Button>
+          <Button variant="secondary" small onClick={() => fileInput.current?.click()}>📥 Check-in aus PDF</Button>
+          <Button small onClick={startNew}>+ Check-in</Button>
+        </div>
+        <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
       </div>
+      {importError && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{importError}</p>}
+      {sending && <SendSheet client={client} full={full} cfg={cfg} onClose={() => setSending(false)} />}
 
       {suggestion && !dismissed && activePhase && (
         <Card className={cx(suggestion.kcalChange !== 0 ? 'ring-2 ring-amber-400' : '')}>
