@@ -172,7 +172,7 @@ export function generateCheckInPdf(x: WeekSheetInput): Promise<Uint8Array> {
     title: `Wochen-Check-in ${x.clientName.trim()}`.trim(),
     subject: `Coaching-Wochen-Check-in v${CHECKIN_VERSION}`,
     keywords: kw,
-    intro: x.online ? `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Online ausgefüllt.` : `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Bitte direkt in der PDF ausfüllen, am besten jeden Tag kurz, und vor unserem Check-in an mich zurückschicken. Falls sich die PDF in WhatsApp nicht ausfüllen lässt: oben rechts auf Teilen tippen, „In Dateien sichern“ wählen, die Datei in der App „Dateien“ öffnen, dort ausfüllen und mir von dort zurückschicken. Am PC geht es mit Adobe Reader.`,
+    intro: x.online ? `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Online ausgefüllt.` : `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Bitte direkt in der PDF ausfüllen, am besten jeden Tag kurz, und vor unserem Check-in an mich zurückschicken. Kästchen lassen sich nicht antippen? Dann ist der Schreibmodus an: unten auf das Symbol mit den drei Punkten und dem Stift tippen, um ihn auszuschalten, dann kannst du ankreuzen. Falls sich die PDF in WhatsApp gar nicht ausfüllen lässt: oben rechts auf Teilen tippen, „In Dateien sichern“ wählen, die Datei in der App „Dateien“ öffnen, dort ausfüllen und mir von dort zurückschicken. Am PC geht es mit Adobe Reader.`,
     sections: sheetSections(x),
     outro: x.online ? undefined : 'Danke! Bitte speichern und zurückschicken.',
   });

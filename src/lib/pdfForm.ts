@@ -310,7 +310,7 @@ async function layoutForm(opts: FormOpts, tight: boolean, breakAt = -1): Promise
     if (!it) return 0;
     switch (it.kind) {
       case 'note': return 16;
-      case 'para': return wrap(pdfSafe(it.text), font, 9, contentW).length * 12 + G.para;
+      case 'para': return wrap(pdfSafe(it.copy ? `„${it.text}“` : it.text), font, 9, contentW - (it.copy ? 16 : 0)).length * 12 + Math.max(G.para, 4) + (it.copy ? 16 : 0);
       case 'tiles': return Math.ceil(it.tiles.length / 3) * 66;
       case 'info': return Math.ceil(it.pairs.length / (it.cols ?? 2)) * 18 + 14;
       case 'table': return 40 + it.rowLabels.length * G.tableRow;
