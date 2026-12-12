@@ -24,5 +24,5 @@ export function useHevyImport(clientId: string) {
     }
   };
   const input = <input ref={ref} type="file" accept=".csv,text/csv,text/comma-separated-values" className="hidden" onChange={e => onFile(e.target.files?.[0])} />;
-  return { open: () => ref.current?.click(), input, msg };
+  return { open: () => ref.current?.click(), input, msg, importFile: onFile };
 }

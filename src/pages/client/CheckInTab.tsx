@@ -320,6 +320,15 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
     void openImport(fromList);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromList]);
+  /** PDF und Hevy-Datei gern zusammen auswählen: erst die Trainings übernehmen, dann den Bogen öffnen */
+  const onFiles = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    const isCsv = (f: File) => /\.csv$/i.test(f.name) || f.type.includes('csv');
+    for (const f of files.filter(isCsv)) await hevyImp.importFile(f);
+    const pdf = files.find(f => !isCsv(f));
+    if (pdf) await onFile(pdf);
+    else if (fileInput.current) fileInput.current.value = '';
+  };
   const onFile = async (f?: File) => {
     if (!f) return;
     setImportError(undefined);
@@ -418,7 +427,7 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
           {checkIns.length > 0 && <Button variant="secondary" small onClick={() => setReporting(r => !r)}>📊 Bericht</Button>}
           <Button small onClick={startNew}>+ Check-in</Button>
         </div>
-        <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
+        <input ref={fileInput} type="file" multiple accept="application/pdf,.pdf,.csv,text/csv,text/comma-separated-values" className="hidden" onChange={e => void onFiles(e.target.files)} />
       </div>
       <StepGuide
         hevy={hevy}
@@ -649,8 +658,8 @@ function StepGuide({ hevy, done, hasSuggestion, onPdf, onHevy, onAdjust, onSend 
   onPdf: () => void; onHevy: () => void; onAdjust: () => void; onSend: () => void;
 }) {
   const steps = [
-    { key: 'pdf', title: 'Check-in-PDF einlesen', text: 'Ausgefüllter Bogen', ok: done.checkIn, button: '📥 PDF', on: onPdf },
-    ...(hevy ? [{ key: 'hevy', title: 'Hevy-Datei einlesen', text: 'Für die neuen Trainingsziele', ok: done.hevyFile, button: '📥 Hevy', on: onHevy }] : []),
+    { key: 'pdf', title: hevy ? 'Check-in einlesen' : 'Check-in-PDF einlesen', text: hevy ? 'Bogen-PDF und Hevy-Datei, gern beide zusammen auswählen' : 'Ausgefüllter Bogen', ok: done.checkIn, button: hevy ? '📥 Dateien' : '📥 PDF', on: onPdf },
+    ...(hevy ? [{ key: 'hevy', title: 'Hevy-Datei einlesen', text: done.hevyFile ? 'Für die neuen Trainingsziele' : 'Falls nicht schon oben mit ausgewählt', ok: done.hevyFile, button: '📥 Hevy', on: onHevy }] : []),
     { key: 'adjust', title: 'Anpassung prüfen', text: hasSuggestion ? 'A, B oder C antippen' : done.checkIn ? 'Keine offen' : 'Nach dem Einlesen', ok: done.adjust, button: hasSuggestion ? '💡 Ansehen' : undefined, on: onAdjust },
     { key: 'send', title: 'Wochen-Bogen senden', text: 'Mit den neuen Zielen', ok: done.sheet, button: '📤 Senden', on: onSend },
   ];

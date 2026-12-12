@@ -107,7 +107,7 @@ export function sheetSections(x: WeekSheetInput): Section[] {
   out.push({
     title: 'Jeden Tag',
     rows: [
-      [{ kind: 'para', text: 'Gewicht morgens nach dem Toilettengang, vor dem Essen. Essen bitte jeden Tag tracken: Sag ChatGPT oder Claude, was du gegessen und getrunken hast (am besten ein Chat pro Tag), und trag hier die Tagessumme ein. Wie, steht weiter unten.' }],
+      [{ kind: 'para', text: 'Gewicht morgens nach dem Toilettengang, vor dem Essen. Essen bitte jeden Tag tracken: Sag ChatGPT oder Claude, was du gegessen und getrunken hast (am besten ein Chat pro Tag), und trag hier die Zahlen aus der letzten Zeile („Tagessumme“) ein. Wie, steht weiter unten.' }],
       [{ kind: 'table', name: 'tag', rowLabels: days.map(d => `${WD[new Date(d).getUTCDay()]} ${de(d)}`), cols: DAY_COLS.map(c => ({ ...c })) }],
       [{ kind: 'note', text: 'Satz zum Kopieren:' }],
       [{ kind: 'para', copy: true, text: TRACK_PROMPT }],

@@ -100,6 +100,7 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
     ...(f.fiberG ? [{ icon: 'blatt' as const, text: `Ballaststoffe: mind. ${int(f.fiberG)} g pro Tag (Gemüse, Obst, Vollkorn, Hülsenfrüchte). Sie machen satt.` }] : []),
     ...(f.waterL ? [{ icon: 'tropfen' as const, text: f.waterL[1] - f.waterL[0] >= 0.1 ? `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag, an Trainingstagen ca. ${dec(f.waterL[1])} Liter.` : `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag.` }] : []),
     { icon: 'mond', text: 'Schlaf: möglichst 7–9 Stunden. Wenig Schlaf macht hungrig und bremst den Fortschritt.' },
+    { icon: 'kalender', text: 'Tipp: Stell dir einen täglichen Wecker, z. B. um 21 Uhr: Essen an ChatGPT oder Claude schicken und die Tagessumme in den Wochen-Bogen eintragen. Dauert 2 Minuten.' },
     { icon: 'herz', text: 'Ein Ausrutscher ist kein Problem: einfach eintragen und am nächsten Tag normal weitermachen.' },
   ];
   const stepRamp: number[] = [];

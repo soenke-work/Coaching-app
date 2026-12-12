@@ -22,7 +22,15 @@ export function IntakeButtons() {
       r === 'kopiert' ? 'Text mit Link kopiert. Jetzt in WhatsApp einfügen.' : r === 'fehler' ? 'Teilen ging nicht. Bitte nochmal versuchen.' : undefined));
   };
 
-  const onFile = async (f?: File) => {
+  /** Wochen-Check-in-PDF und Hevy-Datei gern zusammen: die Hevy-Datei gehört dann zum Klienten aus der PDF */
+  const onFiles = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    const isCsv = (f: File) => /\.csv$/i.test(f.name) || f.type.includes('csv');
+    const csv = files.filter(isCsv), pdf = files.find(f => !isCsv(f));
+    if (!pdf) { setError('Eine Hevy-Datei allein bitte beim Klienten unter „Check-ins“ einlesen, oder zusammen mit seinem Wochen-Bogen auswählen.'); if (input.current) input.current.value = ''; return; }
+    await onFile(pdf, csv);
+  };
+  const onFile = async (f?: File, csv: File[] = []) => {
     if (!f) return;
     setBusy(true); setError(undefined);
     try {
@@ -34,7 +42,13 @@ export function IntakeButtons() {
         const client = r.clientId ? await db.clients.get(r.clientId) : undefined;
         if (!client || client.deletedAt) setError('Wochen-Check-in erkannt, aber der Klient dazu ist hier nicht (mehr) gespeichert. Öffne den Klienten und lies die PDF dort unter „Check-ins“ ein.');
         else if (r.filled < 2) setError(NOT_FILLED);
-        else nav(`/klient/${client.id}/checkins`, { state: { checkinImport: r } });
+        else {
+          if (csv.length) {
+            const [{ parseHevyCsv }, { saveWorkouts }] = await Promise.all([import('../lib/hevy'), import('../data/db')]);
+            for (const c of csv) await saveWorkouts(parseHevyCsv(await c.text(), client.id).workouts.map(w => ({ ...w, updatedAt: 0 })));
+          }
+          nav(`/klient/${client.id}/checkins`, { state: { checkinImport: r } });
+        }
         return;
       }
       const r = intakeFromFields(fields);
@@ -57,7 +71,7 @@ export function IntakeButtons() {
         }} />
       {settings?.formUrl && <Button variant="secondary" small onClick={sendLink}>🔗 Fragebogen-Link senden</Button>}
       <Button variant="secondary" small disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Liest …' : '📥 Ausgefüllte PDF einlesen'}</Button>
-      <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
+      <input ref={input} type="file" multiple accept="application/pdf,.pdf,.csv,text/csv,text/comma-separated-values" className="hidden" onChange={e => void onFiles(e.target.files)} />
       {linkMsg && <p className="w-full text-xs text-slate-500">{linkMsg}</p>}
       {error && <p className="w-full rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
     </div>
