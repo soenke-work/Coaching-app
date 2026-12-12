@@ -103,6 +103,7 @@ describe('Häkchen-Ziele und Soll/Ist', async () => {
     expect(mainFromWants(['muskeln', 'halten'])).toBe('halten');
     expect(mainFromWants(['aussehen', 'muskeln'])).toBe('aufbau');
     expect(mainFromWants([])).toBe('aussehen');
+    expect(mainFromWants(['abnehmen'], ['breiter'])).toBe('formen');
   });
   it('Soll/Ist: schwerer als geplant → Wochen hinter Plan', () => {
     const t = planTrack({ mode: 'asap', startedAt: '2026-01-05', startSeries: [[0, 85], [4, 83], [8, 81]], startTotalWeeks: 8 }, 84, '2026-02-02')!;

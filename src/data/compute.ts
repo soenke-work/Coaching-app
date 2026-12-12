@@ -3,7 +3,7 @@ import { WISHES,
   segmentNutrition, type NutritionBase, type SegmentNutrition, type GoalInput, type PlanSegment, type SegmentRole,
   type ClientInput, type EngineConfig, type ClientResult, type GoalPlan, type AdaptiveResult, type AdjustmentSuggestion,
 } from '../lib/engine';
-import type { CheckInRecord, ClientProfile, ClientRecord, GoalSettings, GoalWant, MainGoal, PhaseRecord } from './types';
+import type { CheckInRecord, ClientProfile, ClientRecord, GoalLook, GoalSettings, GoalWant, MainGoal, PhaseRecord } from './types';
 import { isCut } from '../lib/engine';
 import { recentSteps, stepOption, stepPlan, stepTargetAt, type StepOption, type StepPlan } from '../lib/steps';
 
@@ -267,7 +267,7 @@ export function normalizeGoal(goal: GoalSettings, baseWeightKg?: number): GoalSe
   // entfernte Wünsche (z. B. früheres „muskelerhalt“) still herausfiltern
   const known = new Set<string>(WISHES.map(w => w.id));
   const g: GoalSettings = goal.wishes?.some(w => !known.has(w)) ? { ...goal, wishes: goal.wishes.filter(w => known.has(w)) } : goal;
-  if (g.wants) return { ...g, main: mainFromWants(g.wants) };
+  if (g.wants) return { ...g, main: mainFromWants(g.wants, g.looks) };
   if (g.main) return { ...g, wants: wantsFromMain(g.main) };
   let d = new Set(g.directions ?? []);
   let o: GoalSettings = g;
@@ -297,8 +297,10 @@ export function normalizeGoal(goal: GoalSettings, baseWeightKg?: number): GoalSe
 }
 
 /** Häkchen → Hauptziel (Priorität im Hintergrund) */
-export function mainFromWants(wants: GoalWant[]): MainGoal {
+export function mainFromWants(wants: GoalWant[], looks: GoalLook[] = []): MainGoal {
   const h = new Set(wants);
+  // Muskel-Optionen der Zielfigur zählen wie „Muskeln aufbauen“, wenn auch Abnehmen/Halten angekreuzt ist
+  if (looks.some(l => l === 'muskuloeser' || l === 'breiter' || l === 'po_beine') && (h.has('abnehmen') || h.has('halten'))) h.add('muskeln');
   if (h.has('abnehmen') && h.has('muskeln')) return 'formen';
   if (h.has('abnehmen')) return 'abnehmen';
   if (h.has('muskeln') && h.has('halten')) return 'halten';
@@ -333,7 +335,7 @@ export function toGoalInput(goal: GoalSettings, weeks?: number): GoalInput {
   const g = normalizeGoal(goal);
   const main = g.main ?? 'halten';
   const tw = g.targetWeightKg || undefined, bf = g.targetBfPct || undefined;
-  const base = { main, weeks, strategy: g.strategy, look: bf ? undefined : g.look };
+  const base = { main, weeks, strategy: g.strategy, looks: g.looks };
   if (main === 'abnehmen') return { ...base, loss: { weightKg: tw, bfPct: bf } };
   if (main === 'formen') return { ...base, loss: { bfPct: bf }, floorWeightKg: tw };
   if (main === 'halten' || main === 'aussehen') return { ...base, loss: bf ? { bfPct: bf } : undefined };

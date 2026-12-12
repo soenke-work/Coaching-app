@@ -388,8 +388,16 @@ describe('Ziel-Planer: Kombi-Ziele, Wünsche, Korridore', () => {
     expect(planGoal({ ...fort, weightKg: 75, bodyFatPct: 11 }, { main: 'aussehen' })).toMatchObject({ main: 'aufbau', horizon: true });
   });
   it('Zielfigur „Bauchmuskeln sichtbar“ wird zum Ziel-KFA', () => {
-    const p = planGoal({ ...fort, weightKg: 80, bodyFatPct: 16 }, { main: 'formen', look: 'bauchmuskeln' });
+    const p = planGoal({ ...fort, weightKg: 80, bodyFatPct: 16 }, { main: 'formen', looks: ['bauchmuskeln'] });
     expect(p.end.bfPct).toBeLessThanOrEqual(11.1);
+  });
+  it('Zielfigur „Breiter“: Muskelaufbau mit drin, Trainings-Hinweis', () => {
+    expect(planGoal({ ...fort, weightKg: 78, bodyFatPct: 12 }, { main: 'aussehen', looks: ['breiter'] })).toMatchObject({ main: 'aufbau' });
+    const p = planGoal({ ...fort, weightKg: 85, bodyFatPct: 16 }, { main: 'aussehen', looks: ['breiter', 'bauchmuskeln'] });
+    expect(p.main).toBe('formen');
+    expect(p.end.bfPct).toBeLessThanOrEqual(11.1);
+    expect(planGoal({ ...fort, weightKg: 95, bodyFatPct: 28 }, { main: 'aussehen', looks: ['breiter'] }).main).toBe('abnehmen');
+    expect(p.trainingHint).toMatch(/Oberkörper/);
   });
   it('Realitäts-Check: Ziel in der Zeit nicht machbar → was realistisch ist, plus Gesprächshilfe', () => {
     const p = planGoal({ ...fort, weightKg: 90, bodyFatPct: 25 }, { main: 'abnehmen', loss: { weightKg: 80 }, weeks: 6 });

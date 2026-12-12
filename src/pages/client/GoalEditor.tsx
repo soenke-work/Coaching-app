@@ -43,17 +43,23 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-/** Ziel-Figur in Alltagssprache oder KFA-Zahl (für Kunden mit Ahnung) */
+/** Zielfigur in Alltagssprache (mehrere möglich) oder KFA-Zahl (für Kunden mit Ahnung) */
 function LookField({ g, up, sex }: { g: GoalSettings; up: (p: Partial<GoalSettings>) => void; sex: 'm' | 'f' }) {
   const l = defaultConfig.plan.look;
-  const hint: Record<GoalLook, string> = { schlanker: `ca. ${l.schlankerPts} %-Punkte weniger KFA`, flach: `ca. ${l.flach[sex]} % KFA`, bauchmuskeln: `ca. ${l.bauchmuskeln[sex]} % KFA` };
+  const sel = new Set(g.looks ?? []);
+  const hint: Partial<Record<GoalLook, string>> = {
+    schlanker: `ca. ${l.schlankerPts} %-Punkte weniger KFA`, flach: `ca. ${l.flach[sex]} % KFA`, bauchmuskeln: `ca. ${l.bauchmuskeln[sex]} % KFA`,
+    straffer: `bis athletisch, ca. ${defaultConfig.plan.athleticBf[sex]} % KFA`, muskuloeser: 'Muskelaufbau mit drin',
+    breiter: 'Muskelaufbau, Training: Oberkörper priorisieren', po_beine: 'Muskelaufbau, Training: Unterkörper priorisieren',
+  };
+  const toggle = (id: GoalLook) => { const s = new Set(sel); if (s.has(id)) s.delete(id); else s.add(id); up({ looks: LOOKS.map(o => o.id).filter(x => s.has(x)) }); };
   return (
-    <Field label="Zielfigur" info="In Alltagssprache; die App übersetzt das in einen Ziel-KFA [Praxis]. Wer seinen Ziel-KFA kennt, trägt ihn direkt ein (die Zahl zählt dann)." group>
+    <Field label="Wie möchte der Kunde aussehen? (mehrere möglich)" info="Alltagssprache; die App übersetzt das in Ziel-KFA bzw. Muskelaufbau [Praxis]. Bei mehreren KFA-Zielen zählt das niedrigste. Eine eingetragene KFA-Zahl schlägt die KFA-Optionen." group>
       <div className="flex flex-wrap gap-2">
-        {LOOKS.map(o => <Chip key={o.id} on={g.look === o.id && !g.targetBfPct} onClick={() => up({ look: g.look === o.id ? undefined : o.id, targetBfPct: undefined })}>{o.label}</Chip>)}
+        {LOOKS.map(o => <Chip key={o.id} on={sel.has(o.id)} onClick={() => toggle(o.id)}>{o.label}</Chip>)}
       </div>
-      {g.look && !g.targetBfPct && <p className="mt-1 text-xs text-slate-500">{hint[g.look]}</p>}
-      <div className="mt-2 max-w-48"><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v, look: v ? undefined : g.look })} unit="% KFA" placeholder="oder Zahl" /></div>
+      {sel.size > 0 && <p className="mt-1 text-xs text-slate-500">{[...sel].map(x => `${LOOKS.find(o => o.id === x)?.label}: ${hint[x]}`).join(' · ')}</p>}
+      <div className="mt-2 max-w-48"><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v })} unit="% KFA" placeholder="oder Zahl" /></div>
     </Field>
   );
 }
@@ -62,23 +68,23 @@ function LookField({ g, up, sex }: { g: GoalSettings; up: (p: Partial<GoalSettin
 export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onChange: (g?: GoalSettings) => void; sex?: 'm' | 'f' }) {
   const g: GoalSettings = goal ?? { mode: 'asap' };
   const wants = new Set(g.wants ?? []);
-  const main = g.wants?.length ? mainFromWants(g.wants) : undefined;
+  const main = g.wants?.length ? mainFromWants(g.wants, g.looks) : undefined;
   const sx = sex ?? 'm';
   const up = (patch: Partial<GoalSettings>) => {
     const n: GoalSettings = { ...g, ...patch, directions: undefined, wishes: undefined, strategy: undefined, startedAt: undefined, startWeightKg: undefined, startBfPct: undefined, startSeries: undefined, startTotalWeeks: undefined };
-    if (n.wants?.length) n.main = mainFromWants(n.wants);
+    if (n.wants?.length) n.main = mainFromWants(n.wants, n.looks);
     onChange(n.wants?.length ? n : undefined);
   };
   const toggle = (w: GoalWant) => {
     const s = new Set(wants);
     if (s.has(w)) s.delete(w); else s.add(w);
     const list = WANTS.map(x => x.id).filter(x => s.has(x));
-    const nextMain = list.length ? mainFromWants(list) : undefined;
+    const nextMain = list.length ? mainFromWants(list, g.looks) : undefined;
     // Zielgewicht bedeutet je Hauptziel etwas anderes → beim Wechsel zurücksetzen
     const reset = nextMain !== main ? { targetWeightKg: undefined } : {};
     up({ wants: list, ...reset, ...(nextMain !== 'aufbau' ? { muscleKg: undefined, endMode: undefined, endBfPct: undefined, endWeightKg: undefined } : {}) });
   };
-  const open = main === 'aufbau' ? !g.muscleKg && !g.targetWeightKg : main === 'aussehen' || main === 'halten' ? !g.targetBfPct && !g.look : false;
+  const open = main === 'aufbau' ? !g.muscleKg && !g.targetWeightKg : main === 'aussehen' || main === 'halten' ? !g.targetBfPct && !g.looks?.length : false;
   const horizon = defaultConfig.plan.horizonWeeks;
   let n = 1;
 
@@ -110,6 +116,7 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
           </>}
           {(main === 'halten' || main === 'aussehen') && <LookField g={g} up={up} sex={sx} />}
           {main === 'aufbau' && <>
+            <LookField g={g} up={up} sex={sx} />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Muskeln" info="Leer = so viel wie realistisch möglich [Modell]."><NumInput value={g.muscleKg} onChange={v => up({ muscleKg: v })} unit="kg" /></Field>
               <Field label="Zielgewicht" info="Optional, z. B. bei Untergewicht."><NumInput value={g.targetWeightKg} onChange={v => up({ targetWeightKg: v })} unit="kg" /></Field>
@@ -130,11 +137,6 @@ export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onCha
           {g.mode === 'monate' && <div className="max-w-48"><NumInput value={g.months} onChange={v => up({ months: v })} unit="Monate" /></div>}
           {g.mode === 'datum' && <div className="max-w-60"><Field label="Datum"><TextInput type="date" value={g.eventDate} onChange={v => up({ eventDate: v })} /></Field></div>}
           {g.mode !== 'asap' && <div className="max-w-80"><Field label="Anlass (optional)"><TextInput value={g.eventName} onChange={v => up({ eventName: v })} placeholder="z. B. Sommer, Hochzeit, Urlaub" /></Field></div>}
-        </Step>
-
-        <Step n={n++} title="Was danach? (optional)">
-          <TextInput value={g.nextNote} onChange={v => up({ nextNote: v || undefined })} placeholder="z. B. später Muskeln aufbauen" />
-          <p className="text-xs text-slate-500">Nur für dich als Ausblick auf die nächste Etappe, nicht im Plan des Kunden.</p>
         </Step>
 
         <Button variant="ghost" small onClick={() => onChange(undefined)}>Ziel entfernen</Button>

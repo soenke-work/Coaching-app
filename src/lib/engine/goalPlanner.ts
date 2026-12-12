@@ -16,19 +16,34 @@ export const WISHES: { id: Wish; label: string; hint: string; for: 'aufbau' | 'a
  * Abnehmen offen = bis athletischer KFA. Alles offen = Planungszeitraum (12 Monate).
  */
 export type MainGoalId = 'abnehmen' | 'formen' | 'aufbau' | 'halten' | 'aussehen';
-/** Zielfigur in Alltagssprache */
-export type Look = 'schlanker' | 'flach' | 'bauchmuskeln';
+/** Zielfigur in Alltagssprache (mehrere möglich) */
+export type Look = 'schlanker' | 'flach' | 'bauchmuskeln' | 'straffer' | 'muskuloeser' | 'breiter' | 'po_beine';
 export const LOOKS: { id: Look; label: string }[] = [
   { id: 'schlanker', label: 'Etwas schlanker' },
   { id: 'flach', label: 'Flacher Bauch' },
   { id: 'bauchmuskeln', label: 'Bauchmuskeln sichtbar' },
+  { id: 'straffer', label: 'Straffer / definierter' },
+  { id: 'muskuloeser', label: 'Muskulöser / sportlicher' },
+  { id: 'breiter', label: 'Breiter (Schultern, Brust, Rücken)' },
+  { id: 'po_beine', label: 'Mehr Po / Beine' },
 ];
-/** Ziel-KFA zur Zielfigur [Praxis] */
-export function lookBf(look: Look, sex: Sex, bf: number, cfg: EngineConfig = defaultConfig) {
+/** Optionen, bei denen Muskelaufbau mit drin ist */
+export const MUSCLE_LOOKS: Look[] = ['muskuloeser', 'breiter', 'po_beine'];
+/** Ziel-KFA zu einer Zielfigur [Praxis]; undefined = kein KFA-Ziel (Muskel-Optionen) */
+export function lookBf(look: Look, sex: Sex, bf: number, cfg: EngineConfig = defaultConfig): number | undefined {
   const l = cfg.plan.look;
   if (look === 'bauchmuskeln') return l.bauchmuskeln[sex];
   if (look === 'flach') return l.flach[sex];
-  return Math.max(l.flach[sex], bf - l.schlankerPts);
+  if (look === 'straffer') return cfg.plan.athleticBf[sex];
+  if (look === 'schlanker') return Math.max(l.flach[sex], bf - l.schlankerPts);
+  return undefined;
+}
+/** Trainings-Schwerpunkt aus der Zielfigur (nur Hinweis für den Coach) */
+export function lookTraining(looks: Look[] = []): string | undefined {
+  const t: string[] = [];
+  if (looks.includes('breiter')) t.push('Oberkörper priorisieren (Schultern, Brust, Rücken)');
+  if (looks.includes('po_beine')) t.push('Unterkörper priorisieren (Po, Beine)');
+  return t.length ? `Training: ${t.join('; ')}.` : undefined;
 }
 
 export interface GoalInput {
@@ -41,8 +56,8 @@ export interface GoalInput {
   gain?: { kg?: number; weightKg?: number };
   /** Hauptziel „formen“: nicht unter dieses Gewicht */
   floorWeightKg?: number;
-  /** Zielfigur statt Ziel-KFA */
-  look?: Look;
+  /** Zielfigur in Alltagssprache (KFA-Zahl schlägt die KFA-Optionen) */
+  looks?: Look[];
   /** Zeitraum in Wochen; fehlt er: so schnell wie möglich */
   weeks?: number;
   wishes?: Wish[];
@@ -138,6 +153,8 @@ export interface GoalPlan {
   reality?: { text: string; talk: string };
   /** Ausblick auf die nächste Etappe (nur für den Coach) */
   outlook?: string;
+  /** Trainings-Schwerpunkt aus der Zielfigur (Hinweis für den Coach) */
+  trainingHint?: string;
   /** tatsächlich geplantes Hauptziel („aussehen“ wird nach KFA aufgelöst) */
   main: Exclude<MainGoalId, 'aussehen'>;
 }
@@ -612,14 +629,35 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   const decision: string[] = [];
   const kfaTxt = `KFA ${fmt(bf, 1)} %${bfEstimated ? ' (geschätzt)' : ''}`;
   // Ziel-KFA: Zahl schlägt Zielfigur
-  const wantBf = g.loss?.bfPct || (g.look ? lookBf(g.look, c.sex, bf, cfg) : undefined);
-  if (g.look && !g.loss?.bfPct) decision.push(`Zielfigur „${LOOKS.find(l => l.id === g.look)?.label}“ → Ziel-KFA ca. ${fmt(wantBf!, 1)} %.`);
+  const looks = g.looks ?? [];
+  const lookBfs = looks.map(l => lookBf(l, c.sex, bf!, cfg)).filter((v): v is number => v != null);
+  const wantBf = g.loss?.bfPct || (lookBfs.length ? Math.min(...lookBfs) : undefined);
+  const muscleLook = looks.some(l => MUSCLE_LOOKS.includes(l));
+  if (looks.length) decision.push(`Zielfigur: ${looks.map(l => LOOKS.find(x => x.id === l)?.label).join(', ')}${wantBf != null && !g.loss?.bfPct ? ` → Ziel-KFA ca. ${fmt(wantBf, 1)} %` : ''}${muscleLook ? ' · Muskelaufbau ist mit drin' : ''}.`);
+  const trainingHint = lookTraining(looks);
+  if (trainingHint) decision.push(trainingHint);
   // Hauptziel (altes Format: aus den Richtungen abgeleitet)
   const asked: MainGoalId = g.main ?? (g.loss && (g.muscle || g.gain) ? 'formen' : g.loss ? 'abnehmen' : g.muscle || g.gain ? 'aufbau' : 'halten');
   let main: Exclude<MainGoalId, 'aussehen'>;
   let outlook: string | undefined;
   let stageBf: number | undefined; // Etappenziel bei „besser aussehen“
-  if (asked === 'aussehen') {
+  if (asked === 'aussehen' && muscleLook) {
+    // „muskulöser / breiter / mehr Po“: bei zu viel Körperfett Abnehmen + Muskeln, sonst Lean Bulk
+    const ceil = p.corridor.lean.ceiling[c.sex], target = wantBf ?? p.athleticBf[c.sex], high = p.aussehen.highBf[c.sex];
+    if (bf > high) {
+      // viel Körperfett: erst zügig abnehmen (Muskelaufbau im Cut ist bei hohem KFA ohnehin möglich)
+      main = 'abnehmen'; stageBf = Math.max(p.aussehen.cutToBf[c.sex], target);
+      decision.push(`Muskulöser aussehen bei ${kfaTxt} (über ${high} %): erst abnehmen bis ca. ${fmt(stageBf)} % KFA.`);
+      outlook = `Danach: Abnehmen + Muskeln aufbauen bis ca. ${fmt(target)} % KFA, dann Lean Bulk. Die App schlägt den nächsten Schritt vor, sobald er fällig ist.`;
+    } else if (bf > ceil || (wantBf != null && bf > wantBf + 0.5)) {
+      main = 'formen'; stageBf = target;
+      decision.push(`Muskulöser aussehen bei ${kfaTxt}: erst Abnehmen + Muskeln aufbauen bis ca. ${fmt(target)} % KFA.`);
+      outlook = 'Danach: Lean Bulk (Muskeln aufbauen, schlank bleiben). Die App schlägt den Wechsel vor, sobald er fällig ist.';
+    } else {
+      main = 'aufbau';
+      decision.push(`Muskulöser aussehen bei ${kfaTxt}: schlank genug, also Lean Bulk.`);
+    }
+  } else if (asked === 'aussehen') {
     const high = p.aussehen.highBf[c.sex], athletic = wantBf ?? p.athleticBf[c.sex];
     if (bf > high) {
       main = 'abnehmen'; stageBf = Math.max(p.aussehen.cutToBf[c.sex], athletic);
@@ -860,7 +898,7 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   }));
 
   return {
-    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, horizon, strategies, wishCost, endHint, decision, reality, outlook, main,
+    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, horizon, strategies, wishCost, endHint, decision, reality, outlook, main, trainingHint,
     endTarget: end ? { bfPct: end.bf, weightKg: end.w } : undefined,
     chosen: best.st.name, overridden,
     timeline: s.timeline.map(seg => ({ ...seg, startWeight: round1(seg.startWeight), endWeight: round1(seg.endWeight), startBf: round1(seg.startBf), endBf: round1(seg.endBf) })),

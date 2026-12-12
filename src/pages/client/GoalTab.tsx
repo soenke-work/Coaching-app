@@ -38,8 +38,8 @@ export function goalLabel(goal?: GoalSettings) {
   const parts: string[] = [g.main ? MAIN_LABEL[g.main] : 'Ziel'];
   const tw = g.targetWeightKg;
   const bf = g.targetBfPct;
-  const look = !bf && g.look ? LOOKS.find(l => l.id === g.look)?.label : undefined;
-  if (look) parts.push(look);
+  const looks = (g.looks ?? []).map(id => LOOKS.find(l => l.id === id)?.label).filter(Boolean);
+  if (looks.length) parts.push(looks.join(', '));
   if (g.main === 'abnehmen') { if (tw) parts.push(`auf ${n1(tw)} kg`); if (bf) parts.push(`${n1(bf)} % KFA`); }
   if (g.main === 'formen') { if (bf) parts.push(`${n1(bf)} % KFA`); if (tw) parts.push(`nicht unter ${n1(tw)} kg`); }
   if (g.main === 'aufbau') { if (g.muscleKg) parts.push(`+${n1(g.muscleKg)} kg Muskeln`); if (tw) parts.push(`auf ${n1(tw)} kg`); }
@@ -289,7 +289,7 @@ export default function GoalTab(props: TabProps) {
         action={<Button small variant={editing ? 'primary' : 'secondary'} onClick={() => setEditing(!editing)}>{editing ? 'Fertig' : '✏️ Ziel ändern'}</Button>} />
       {editing && <Card info="Was der Klient erreichen will und bis wann. Daraus plant die App den Weg: welche Phasen in welcher Reihenfolge und in welchem Tempo." title="Ziel festlegen">{editor}</Card>}
       <PhaseDueBanner client={client} full={full} cfg={cfg} />
-      <Warnings items={plan.warnings.map(text => ({ level: 'warnung' as const, text }))} />
+      <Warnings items={[...plan.warnings.map(text => ({ level: 'warnung' as const, text })), ...(plan.trainingHint ? [{ level: 'info' as const, text: `${plan.trainingHint} Wunsch aus der Zielfigur, im Trainingsplan umsetzen.` }] : [])]} />
       {plan.reality && (
         <Card title="🧭 Realitäts-Check" info="Ist das Ziel in der Zeit nicht machbar oder dauert es lange, steht hier, was realistisch ist, plus ein Vorschlag, wie du es dem Kunden sagst. Nur für dich.">
           <p className="text-sm text-slate-700">{plan.reality.text}</p>
@@ -310,11 +310,9 @@ export default function GoalTab(props: TabProps) {
         <p className="mt-2 text-xs text-slate-500">Hintergrundfarbe = Phase. Modellrechnung, keine Garantie: die echten Werte kommen über die Check-ins.</p>
       </Card>
 
-      {(plan.outlook || client.goal?.nextNote) && (
-        <Card title="🔭 Ausblick: nächste Etappe" info="Was nach diesem Ziel kommt. Nur für dich, z. B. fürs Verlängerungsgespräch; nicht im Plan des Kunden.">
-          {plan.outlook && <p className="text-sm text-slate-700">{plan.outlook}</p>}
-          {client.goal?.nextNote && <p className={cx('text-sm text-slate-700', plan.outlook && 'mt-2')}>Kunde sagt dazu: „{client.goal.nextNote}“</p>}
-          {!plan.outlook && plan.horizon === false && <p className="mt-2 text-xs text-slate-500">Ist das Ziel erreicht, meldet die App „Ziel erreicht“. Dann einfach das nächste Ziel festlegen.</p>}
+      {plan.outlook && (
+        <Card title="🔭 Ausblick: nächster Schritt" info="Was die App nach diesem Schritt vorschlagen wird. Nur für dich, nicht im Plan des Kunden.">
+          <p className="text-sm text-slate-700">{plan.outlook}</p>
         </Card>
       )}
       <div className="[&>*]:min-w-0">

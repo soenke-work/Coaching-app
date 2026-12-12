@@ -21,7 +21,7 @@ describe('Fragebogen-PDF', () => {
       kraft_intensitaet: 'mittel', cardio1_art: 'Joggen', cardio1_minuten: '30', cardio1_proWoche: '2',
       trainingsjahre: '1,5', trainingstage: '4', equipment: 'studio', mahlzeiten: '4', tracking: 'geschaetzt',
       ernaehrungsform: 'vegetarisch', unvertraeglichkeiten: 'Laktose', schlaf: '7', stress: '3',
-      essstoerung: 'nein', schwanger: 'nein', ziel_muskel: true, ziel_abnehmen: true, zielgewicht: '63,5', figur: 'flach', danach: 'Muskeln aufbauen',
+      essstoerung: 'nein', schwanger: 'nein', ziel_muskel: true, ziel_abnehmen: true, zielgewicht: '63,5', figur_flach: true, figur_po_beine: true,
       zeit: 'monate', monate: '6', anlass: 'Hochzeit', sonstiges: 'Knie empfindlich',
       einwilligung: true, einwilligung_datum: '10.12.2026', einwilligung_name: 'Anna Beispiel',
     });
@@ -34,7 +34,7 @@ describe('Fragebogen-PDF', () => {
       allergies: 'Laktose', sleepHours: 7, stress: 3, eatingDisorderHistory: false, pregnantOrBreastfeeding: false,
       cardio: [{ type: 'laufen', minutesPerSession: 30, sessionsPerWeek: 2 }],
     });
-    expect(r.goal).toMatchObject({ wants: ['abnehmen', 'muskeln'], main: 'formen', targetWeightKg: 63.5, look: 'flach', mode: 'monate', months: 6, eventName: 'Hochzeit', nextNote: 'Muskeln aufbauen' });
+    expect(r.goal).toMatchObject({ wants: ['abnehmen', 'muskeln'], main: 'formen', targetWeightKg: 63.5, looks: ['flach', 'po_beine'], mode: 'monate', months: 6, eventName: 'Hochzeit' });
     expect(r.notes).toMatch(/Knie/);
     expect(r.warnings).toEqual([]);
   });

@@ -3,7 +3,7 @@
  * ausgefüllten PDF in ein vorausgefülltes Klienten-Formular. Läuft komplett im Browser (pdf-lib),
  * es verlassen keine Daten das Gerät.
  */
-import { type BfMethod, type CardioEntry, type CardioType } from './engine';
+import { LOOKS, type BfMethod, type CardioEntry, type CardioType } from './engine';
 import type { ClientProfile, GoalLook, GoalSettings, GoalWant } from '../data/types';
 import { buildFormPdf, num, parseDate, readPdf, scale5, yesNo, type Section } from './pdfForm';
 import { mainFromWants } from '../data/compute';
@@ -92,13 +92,12 @@ function sections(): Section[] {
           { name: 'ziel_muskel', label: 'Muskeln aufbauen' }, { name: 'ziel_halten', label: 'Gewicht halten' },
         ] }],
         [{ kind: 'note', text: 'Alles Weitere ist freiwillig. Leer lassen ist völlig okay.' }],
-        [{ kind: 'radio', name: 'figur', label: 'Wie möchtest du aussehen?', options: [
-          { value: 'schlanker', label: 'Etwas schlanker' }, { value: 'flach', label: 'Flacher Bauch' }, { value: 'bauchmuskeln', label: 'Bauchmuskeln sichtbar' }, { value: 'egal', label: 'Weiß nicht' },
+        [{ kind: 'checks', label: 'Wie möchtest du aussehen? (mehrere möglich)', cols: 2, options: [
+          ...LOOKS.map(l => ({ name: `figur_${l.id}`, label: l.label })), { name: 'figur_egal', label: 'Weiß nicht' },
         ] }],
         [{ kind: 'text', name: 'zielgewicht', label: 'Wunschgewicht', unit: 'kg' }, { kind: 'text', name: 'ziel_kfa', label: 'Ziel-Körperfett (falls bekannt)', unit: '%' }, { kind: 'text', name: 'muskel_kg', label: 'Muskeln (falls Ziel)', unit: 'kg' }],
         [{ kind: 'radio', name: 'zeit', label: 'Wie viel Zeit hast du?', options: [{ value: 'asap', label: 'So schnell wie sinnvoll' }, { value: 'monate', label: 'In ... Monaten' }, { value: 'datum', label: 'Bis Datum' }] }],
         [{ kind: 'text', name: 'monate', label: 'Monate' }, { kind: 'text', name: 'datum', label: 'Datum (TT.MM.JJJJ)' }, { kind: 'text', name: 'anlass', label: 'Anlass (z. B. Sommer, Hochzeit)', w: 2 }],
-        [{ kind: 'text', name: 'danach', label: 'Und danach? Was ist dein langfristiges Ziel?', w: 4 }],
         [{ kind: 'text', name: 'sonstiges', label: 'Sonst noch etwas, das ich wissen sollte?', w: 4, lines: 3 }],
       ],
     },
@@ -244,7 +243,7 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
     if (wants.includes('abnehmen')) warnings.push('Abnehmen und Zunehmen gleichzeitig angekreuzt: Zunehmen weggelassen.');
     else if (!wants.includes('muskeln')) wants.push('muskeln');
   }
-  const anyGoal = wants.length || v.zielgewicht || v.ziel_kfa || v.figur || v.zeit || v.danach || v.abnehmen_kg || v.muskel_kg;
+  const anyGoal = wants.length || v.zielgewicht || v.ziel_kfa || LOOKS.some(l => v[`figur_${l.id}`]) || v.zeit || v.abnehmen_kg || v.muskel_kg;
   let goal: GoalSettings | undefined;
   if (anyGoal) {
     if (!wants.length) wants.push('aussehen');
@@ -255,7 +254,8 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
     if (tw && goal.main !== 'aussehen' && goal.main !== 'halten') goal.targetWeightKg = tw;
     const zk = n('ziel_kfa', 'Ziel Körperfett', 3, 50);
     if (zk && goal.main !== 'aufbau') goal.targetBfPct = zk;
-    if (v.figur && v.figur !== 'egal' && !zk && goal.main !== 'aufbau') goal.look = v.figur as GoalLook;
+    const looks = LOOKS.filter(l => v[`figur_${l.id}`]).map(l => l.id as GoalLook);
+    if (looks.length) { goal.looks = looks; goal.main = mainFromWants(wants, looks); }
     const mk = n('muskel_kg', 'Ziel Muskeln', 0.1, 30); if (goal.main === 'aufbau' && mk) goal.muscleKg = mk;
     const months = n('monate', 'Monate', 0.5, 60, 'monate');
     if (v.zeit === 'monate' && months) { goal.mode = 'monate'; goal.months = months; }
@@ -264,7 +264,6 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
       if (d) { goal.mode = 'datum'; goal.eventDate = d; } else if (v.datum) warnings.push(`Zieldatum „${v.datum}“ nicht lesbar.`);
     } else if (!v.zeit && months) { goal.mode = 'monate'; goal.months = months; }
     if (v.anlass) goal.eventName = v.anlass;
-    if (v.danach) goal.nextNote = v.danach;
     if (goal.main === 'aufbau') {
       const ek = n('ende_kfa', 'Ende bei Körperfett', 3, 50), eg = n('ende_kg', 'Ende bei Gewicht', 30, 300);
       if (ek) { goal.endMode = 'kfa'; goal.endBfPct = ek; } else if (eg) { goal.endMode = 'kg'; goal.endWeightKg = eg; }

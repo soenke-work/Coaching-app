@@ -76,17 +76,15 @@ export type GoalDirection = 'muskel' | 'abnehmen' | 'zunehmen';
 export type MainGoal = 'abnehmen' | 'formen' | 'aufbau' | 'halten' | 'aussehen';
 /** Häkchen des Kunden (mehrere möglich); daraus folgt das Hauptziel */
 export type GoalWant = 'abnehmen' | 'muskeln' | 'halten' | 'aussehen';
-export type GoalLook = 'schlanker' | 'flach' | 'bauchmuskeln';
+export type GoalLook = 'schlanker' | 'flach' | 'bauchmuskeln' | 'straffer' | 'muskuloeser' | 'breiter' | 'po_beine';
 
 /** Ziel: ein Hauptziel, optional Zielwerte, Zeit, Wünsche */
 export interface GoalSettings {
   /** Häkchen (mehrere möglich); main wird daraus abgeleitet */
   wants?: GoalWant[];
   main?: MainGoal;
-  /** Zielfigur in Alltagssprache (statt Ziel-KFA) */
-  look?: GoalLook;
-  /** Was danach? (Ausblick, nur für den Coach) */
-  nextNote?: string;
+  /** Zielfigur in Alltagssprache (mehrere möglich) */
+  looks?: GoalLook[];
   /** Zielgewicht (abnehmen: Ziel; formen: nicht darunter; aufbau: Zielgewicht beim Zunehmen) */
   targetWeightKg?: number;
   /** altes Format: Richtungen (werden beim Lesen in main übersetzt) */
