@@ -123,7 +123,7 @@ async function layoutForm(opts: FormOpts, tight: boolean, breakAt = -1): Promise
     y -= 6;
     const dark = rgb(0.07, 0.09, 0.13);
     page.drawRectangle({ x: M, y: y - 22, width: contentW, height: 30, color: INFO_BG });
-    const q = 'Kästchen gehen am iPhone nicht?', a = 'Unten auf', b = 'tippen, dann kannst du ankreuzen.';
+    const q = 'Kästchen gehen am Handy nicht?', a = 'Unten auf', b = 'tippen, dann kannst du ankreuzen.';
     let x = M + 10;
     text(q, x, y - 10, 9.5, bold, dark); x += bold.widthOfTextAtSize(q, 9.5) + 5;
     text(a, x, y - 10, 9.5, font, dark); x += font.widthOfTextAtSize(a, 9.5) + 4;
