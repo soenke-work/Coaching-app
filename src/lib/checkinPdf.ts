@@ -168,7 +168,7 @@ export function generateCheckInPdf(x: WeekSheetInput): Promise<Uint8Array> {
     title: `Wochen-Check-in ${x.clientName.trim()}`.trim(),
     subject: `Coaching-Wochen-Check-in v${CHECKIN_VERSION}`,
     keywords: kw,
-    intro: x.online ? `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Online ausgefüllt.` : `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Bitte direkt in der PDF ausfüllen (iPhone: in „Dateien“ öffnen; Mac: Vorschau; PC: Adobe Reader), am besten jeden Tag kurz. Vor unserem Check-in speichern und an mich zurückschicken.`,
+    intro: x.online ? `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Online ausgefüllt.` : `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Bitte direkt in der PDF ausfüllen, am besten jeden Tag kurz, und vor unserem Check-in an mich zurückschicken. Falls sich die PDF in WhatsApp nicht ausfüllen lässt: oben rechts auf Teilen tippen, „In Dateien sichern“ wählen, die Datei in der App „Dateien“ öffnen, dort ausfüllen und mir von dort zurückschicken. Am PC geht es mit Adobe Reader.`,
     sections: sheetSections(x),
     outro: x.online ? undefined : 'Danke! Bitte speichern und zurückschicken.',
   });
