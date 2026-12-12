@@ -2,7 +2,7 @@
  * Start-Fahrplan als PDF (lokal mit pdf-lib). Inhalt aus startPlan.ts.
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import { pdfSafe, wrap } from './pdfForm';
+import { neutralMeta, pdfSafe, wrap } from './pdfForm';
 import { C, badge, drawLogo, embedLogo, roundRect, tile, type IconKind } from './pdfKit';
 import type { StartPlanContent } from './startPlan';
 
@@ -30,6 +30,7 @@ export async function generateStartPlanPdf(x: StartPlanContent, meta: Meta): Pro
 
 async function render(x: StartPlanContent, meta: Meta, compact: boolean): Promise<{ pdf: PDFDocument; pages: number; lastUsed: number }> {
   const pdf = await PDFDocument.create();
+  neutralMeta(pdf);
   pdf.setTitle(`Start-Fahrplan ${x.clientName}`);
   pdf.setKeywords(['coaching-fahrplan-v1']);
   const font = await pdf.embedFont(StandardFonts.Helvetica);

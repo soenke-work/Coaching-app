@@ -3,7 +3,7 @@
  * Nur Anzeige, erzeugt lokal mit pdf-lib. Inhalte kommen aus reports.ts.
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import { pdfSafe, wrap } from './pdfForm';
+import { neutralMeta, pdfSafe, wrap } from './pdfForm';
 import type { ReportContent } from './reports';
 import { C, badge, drawLogo, embedLogo, progress, roundRect, tile, type IconKind } from './pdfKit';
 
@@ -25,6 +25,7 @@ export const REPORT_TITLE: Record<ReportContent['kind'], string> = { quartal: 'Q
 
 export async function generateReportPdf(x: ReportContent, meta: ReportMeta): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
+  neutralMeta(pdf);
   const title = REPORT_TITLE[x.kind];
   pdf.setTitle(`${title} ${meta.clientName}`);
   pdf.setKeywords(['coaching-bericht-v2']);

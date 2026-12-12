@@ -84,6 +84,7 @@ async function layoutForm(opts: FormOpts, tight: boolean, breakAt = -1): Promise
   /** Abstände; im engen Satz kleiner (Feldgrößen bleiben gleich, damit sie auf dem Handy treffbar bleiben) */
   const G = tight ? { sec: 3, secHead: 23, para: 2, block: 5, radio: 38, textGap: 2, workRow: 24, tableRow: 24 } : { sec: 10, secHead: 26, para: 4, block: 10, radio: 42, textGap: 6, workRow: 26, tableRow: 26 };
   const pdf = await PDFDocument.create();
+  neutralMeta(pdf);
   pdf.setTitle(opts.title);
   if (opts.subject) pdf.setSubject(opts.subject);
   pdf.setKeywords(opts.keywords);
@@ -335,6 +336,12 @@ async function completeFormResources(pdf: PDFDocument, font: PDFFont) {
     f.acroField.dict.set(PDFName.of('DA'), btnDa);
     for (const w of f.acroField.getWidgets()) w.dict.set(PDFName.of('DA'), btnDa);
   }
+}
+
+/** Neutrale Datei-Eigenschaften: keine Hersteller-Angabe mit Web-Adresse (pdf-lib trägt sonst seinen GitHub-Link ein) */
+export function neutralMeta(pdf: PDFDocument) {
+  pdf.setProducer('Coaching');
+  pdf.setCreator('Coaching');
 }
 
 /** Trenner im Feldnamen bei Einzelauswahl als Kästchen */

@@ -91,3 +91,13 @@ describe('Wochen-Bogen mit Training und Messwoche', () => {
     expect(r.draft.avgSteps).toBeCloseTo(8167, 0);
   });
 });
+
+describe('Dateien für Kunden', () => {
+  it('keine Web-Adresse in den Datei-Eigenschaften', async () => {
+    for (const bytes of [await generateIntakePdf({ coachName: 'Test' }), await generateCheckInPdf(sheet)]) {
+      const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+      const meta = [pdf.getProducer(), pdf.getCreator(), pdf.getTitle(), pdf.getSubject(), pdf.getAuthor()].join(' ');
+      expect(meta).not.toMatch(/github|http/i);
+    }
+  });
+});
