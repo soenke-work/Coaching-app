@@ -237,6 +237,8 @@ export interface SettingsRecord extends SyncBase {
   /** Löschhinweis nach Coaching-Ende: 'verjaehrung' = Ende des 3. Kalenderjahres danach (Standard), sonst Monate */
   retention?: 'verjaehrung' | 'sofort' | 12 | 6;
   logoDataUrl?: string;
+  /** Adresse des Klienten-Formulars (eigene Seite ohne Bezug zur App), für „Link senden“ */
+  formUrl?: string;
   /** Abweichungen von der Standard-Config (nur geänderte Werte) */
   configOverrides?: Record<string, unknown>;
 }

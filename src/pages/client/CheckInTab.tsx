@@ -18,7 +18,8 @@ import { NOT_FILLED } from '../../ui/IntakeButtons';
 import { PdfShareButton } from '../../ui/PdfShare';
 import { errorText } from '../../ui/staleChunk';
 import { useSettings } from '../../ui/hooks';
-import type { CheckInImport } from '../../lib/checkinPdf';
+import type { CheckInImport, WeekSheetInput } from '../../lib/checkinPdf';
+import { encodePayload, formLink } from '../../form/link';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 
 const PERF = { besser: '↑', gleich: '→', schlechter: '↓' } as const;
@@ -127,10 +128,8 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
   const steps = stepTargetAt(full.steps, date, cfg);
   const sessions = client.profile.strengthSessionsPerWeek;
   const pending = full.suggestion && full.suggestion.kcalChange !== 0;
-  const make = async () => {
-    const { generateCheckInPdf, checkInFileName } = await import('../../lib/checkinPdf');
-    const bytes = await generateCheckInPdf({
-      coachName: settings?.coachName, logo: settings?.logoDataUrl, clientId: client.id, clientName: client.name, checkInDate: date, note, cycle: client.profile.sex === 'f' && client.profile.cycleTracking,
+  const input = (): WeekSheetInput => ({
+      coachName: settings?.coachName, clientId: client.id, clientName: client.name, checkInDate: date, note, cycle: client.profile.sex === 'f' && client.profile.cycleTracking,
       goals: p ? {
         phaseLabel: p.planLabel ?? phaseConfig(p.phase, cfg).label, kcal: p.kcal, proteinG: p.proteinG, fatG: p.fatG, carbsG: p.carbsG,
         steps, sessions, ratePct: p.targetRatePct, weightKg: full.cur.weightKg,
@@ -138,7 +137,10 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
       measure,
       hevy,
       training: withTraining ? days.map(d => ({ day: d.day, exercises: d.exercises.map(e => ({ exercise: e.exercise, target: e.targets.map(fmtTarget).join(' / '), sets: e.targets.length })) })) : undefined,
-    });
+  });
+  const make = async () => {
+    const { generateCheckInPdf, checkInFileName } = await import('../../lib/checkinPdf');
+    const bytes = await generateCheckInPdf({ ...input(), logo: settings?.logoDataUrl });
     return { bytes, fileName: checkInFileName(client.name, date), title: 'Wochen-Check-in' };
   };
   const onShared = async () => {
@@ -166,9 +168,40 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
           <Field label="Nächster Check-in am" info="Bis zu diesem Tag gelten die Ziele im Bogen. Das Datum steht oben in der PDF."><TextInput type="date" value={date} onChange={setDate} /></Field>
           <Field label="Notiz für den Klienten (optional)" info="Steht in der PDF unter „Von mir für dich“."><TextArea value={note} onChange={setNote} placeholder="z. B. Fokus diese Woche: Protein zum Frühstück" /></Field>
         </div>
-        <PdfShareButton key={JSON.stringify([date, note, measure, withTraining])} disabled={!date} label="📄 PDF erstellen" make={make} onShared={onShared} />
+        <div className="flex flex-wrap items-start justify-end gap-2">
+          {settings?.formUrl && <LinkShareButton key={JSON.stringify(['l', date, note, measure, withTraining])} disabled={!date} base={settings.formUrl} input={input} onShared={onShared} />}
+          <PdfShareButton key={JSON.stringify([date, note, measure, withTraining])} disabled={!date} label="📄 PDF erstellen" make={make} onShared={onShared} />
+        </div>
+        {!settings?.formUrl && <p className="text-right text-xs text-slate-500">Tipp: Mit einer Formular-Adresse in den Einstellungen kannst du statt der PDF einen Link schicken, der sich am Handy leichter ausfüllen lässt.</p>}
       </div>
     </Card>
+  );
+}
+
+/** Link zum Handy-Formular: wird beim Anzeigen vorbereitet, damit das Teilen-Menü direkt nach dem Tippen aufgeht */
+function LinkShareButton({ base, input, onShared, disabled }: { base: string; input: () => WeekSheetInput; onShared: () => void; disabled?: boolean }) {
+  const [link, setLink] = useState<string>();
+  const [msg, setMsg] = useState<string>();
+  useEffect(() => {
+    let alive = true;
+    void encodePayload(input()).then(p => { if (alive) setLink(formLink(base, 'w', p)); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+  const text = (l: string) => `Hier ist dein Wochen-Check-in. Einfach antippen, jeden Tag kurz ausfüllen und vor unserem Termin abschicken:\n${l}`;
+  const share = () => {
+    if (!link) return;
+    if (navigator.share) {
+      navigator.share({ text: text(link) }).then(onShared, (e: Error) => { if (e.name !== 'AbortError') setMsg('Teilen ging nicht. Bitte nochmal versuchen.'); });
+    } else {
+      navigator.clipboard.writeText(text(link)).then(() => { setMsg('Text mit Link kopiert. Jetzt in WhatsApp einfügen.'); setTimeout(onShared, 2500); }, () => setMsg('Kopieren ging nicht.'));
+    }
+  };
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button variant="secondary" disabled={disabled || !link} onClick={share}>🔗 Link senden</Button>
+      {msg && <p className="text-right text-xs text-slate-500">{msg}</p>}
+    </div>
   );
 }
 

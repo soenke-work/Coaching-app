@@ -1,0 +1,5 @@
+@import "tailwindcss" source(none);
+@source "./";
+
+html { background: #f1f5f9; color: #0f172a; -webkit-text-size-adjust: 100%; }
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }

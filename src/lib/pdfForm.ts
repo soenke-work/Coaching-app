@@ -366,6 +366,28 @@ export async function readPdf(bytes: ArrayBuffer | Uint8Array): Promise<{ fields
   return { fields, keywords: pdf.getKeywords() ?? '' };
 }
 
+/**
+ * Felder einer erzeugten PDF füllen (Gegenstück zu readPdf): Text → Textfeld, 'ja' → Häkchen,
+ * Einzelauswahl über Kästchen name__wert. Für das Browser-Formular, damit der Import unverändert bleibt.
+ */
+export async function fillPdf(bytes: Uint8Array, values: Record<string, string>): Promise<Uint8Array> {
+  const pdf = await PDFDocument.load(bytes);
+  const form = pdf.getForm();
+  for (const f of form.getFields()) {
+    const n = f.getName();
+    if (f instanceof PDFTextField) {
+      const v = values[n]?.trim();
+      if (v) f.setText(pdfSafe(v));
+    } else if (f instanceof PDFCheckBox) {
+      const i = n.indexOf(CHOICE_SEP);
+      const on = i > 0 ? values[n.slice(0, i)] === n.slice(i + CHOICE_SEP.length) : values[n] === 'ja';
+      if (on) f.check();
+    }
+  }
+  neutralMeta(pdf);
+  return pdf.save();
+}
+
 /** Text eines PDF-Objekts (Name, String oder Hex-String) ohne führenden Schrägstrich */
 function pdfText(o: unknown): string | undefined {
   if (o instanceof PDFName) return o.decodeText().replace(/^\//, '');

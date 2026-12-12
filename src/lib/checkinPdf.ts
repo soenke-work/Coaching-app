@@ -41,6 +41,8 @@ export interface WeekSheetInput {
   training?: { day: string; exercises: { exercise: string; target: string; sets: number }[] }[];
   /** Klient nutzt Hevy: Trainings-Tabelle nur optional */
   hevy?: boolean;
+  /** im Browser-Formular ausgefüllt (andere Anleitung oben in der PDF) */
+  online?: boolean;
 }
 
 /** Text ↔ base64url (für die Zuordnung der Trainingsfelder in den PDF-Stichwörtern) */
@@ -49,7 +51,7 @@ const fromB64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.r
 
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const addDays = (iso: string, d: number) => new Date(Date.parse(iso) + d * 864e5).toISOString().slice(0, 10);
-const de = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+export const de = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
 const deFull = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 const n = (v: number, d = 0) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const r10 = (v: number) => Math.round(v / 10) * 10;
@@ -69,7 +71,7 @@ const DAY_COLS = [
   { key: 'training', label: 'Krafttraining gemacht', type: 'check', w: 0.75 },
 ] as const;
 
-function sheetSections(x: WeekSheetInput): Section[] {
+export function sheetSections(x: WeekSheetInput): Section[] {
   const days = weekDays(x.checkInDate);
   const out: Section[] = [];
   const g = x.goals;
@@ -166,9 +168,9 @@ export function generateCheckInPdf(x: WeekSheetInput): Promise<Uint8Array> {
     title: `Wochen-Check-in ${x.clientName.trim()}`.trim(),
     subject: `Coaching-Wochen-Check-in v${CHECKIN_VERSION}`,
     keywords: kw,
-    intro: `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Bitte direkt in der PDF ausfüllen (iPhone: in „Dateien“ öffnen; Mac: Vorschau; PC: Adobe Reader), am besten jeden Tag kurz. Vor unserem Check-in speichern und an mich zurückschicken.`,
+    intro: x.online ? `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Online ausgefüllt.` : `Woche ${de(weekDays(x.checkInDate)[0])} bis ${de(x.checkInDate)} Bitte direkt in der PDF ausfüllen (iPhone: in „Dateien“ öffnen; Mac: Vorschau; PC: Adobe Reader), am besten jeden Tag kurz. Vor unserem Check-in speichern und an mich zurückschicken.`,
     sections: sheetSections(x),
-    outro: 'Danke! Bitte speichern und zurückschicken.',
+    outro: x.online ? undefined : 'Danke! Bitte speichern und zurückschicken.',
   });
 }
 
