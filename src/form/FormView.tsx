@@ -4,6 +4,20 @@
  */
 import { useState, type ReactNode } from 'react';
 import type { Item, Section } from '../lib/pdfForm';
+import { ICONS, type IconKind } from '../lib/pdfKit';
+
+/** dasselbe Symbol wie in der PDF, im runden Abzeichen */
+function Badge({ kind }: { kind: IconKind }) {
+  const ic = ICONS[kind];
+  return (
+    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-teal-50 text-teal-700">
+      <svg viewBox="0 0 24 24" className="size-3.5" aria-hidden="true">
+        {ic.f?.map(d => <path key={d} d={d} fill="currentColor" />)}
+        {ic.s?.map(d => <path key={d} d={d} fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" />)}
+      </svg>
+    </span>
+  );
+}
 
 export type Values = Record<string, string>;
 type Set = (name: string, v: string) => void;
@@ -96,9 +110,9 @@ function ItemView({ it, v, set, defaultRow }: { it: Item; v: Values; set: Set; d
     case 'tiles': return (
       <div className="grid grid-cols-2 gap-2">
         {it.tiles.map(t => (
-          <div key={t.label} className={`rounded-xl border border-slate-200 bg-white p-3 ${t.accent ? `border-l-4 ${ACCENT[t.accent]}` : ''}`}>
-            <p className="text-xs text-slate-500">{t.label}</p>
-            <p className="text-lg font-bold text-slate-900">{t.value}</p>
+          <div key={t.label} className={`rounded-xl border border-l-4 border-slate-200 bg-white p-3 ${t.accent ? ACCENT[t.accent] : 'border-l-teal-700'}`}>
+            <p className="flex items-center gap-1.5 text-xs text-slate-500">{t.icon && <Badge kind={t.icon} />}{t.label}</p>
+            <p className="mt-0.5 text-lg leading-tight font-bold text-slate-900">{t.value}</p>
             {t.sub && <p className="text-xs text-slate-500">{t.sub}</p>}
           </div>
         ))}
