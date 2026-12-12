@@ -96,12 +96,24 @@ function Table({ it, v, set, defaultRow }: { it: Extract<Item, { kind: 'table' }
   );
 }
 
+/** Text zum Kopieren (z. B. Satz für ChatGPT) */
+function CopyBox({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  const copy = () => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 2000); }, () => undefined);
+  return (
+    <div className="rounded-xl bg-teal-50 p-3">
+      <p className="text-[15px] leading-relaxed text-slate-800">„{text}“</p>
+      <button type="button" onClick={copy} className="mt-2 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-teal-800 ring-1 ring-teal-200">{done ? '✓ Kopiert' : '📋 Satz kopieren'}</button>
+    </div>
+  );
+}
+
 const ACCENT: Record<string, string> = { protein: 'border-l-blue-500', fat: 'border-l-orange-400', carbs: 'border-l-violet-500' };
 
 function ItemView({ it, v, set, defaultRow }: { it: Item; v: Values; set: Set; defaultRow: number }) {
   switch (it.kind) {
     case 'note': return <p className="font-semibold text-slate-800">{it.text}</p>;
-    case 'para': return <p className="text-[15px] leading-relaxed text-slate-600">{it.text}</p>;
+    case 'para': return it.copy ? <CopyBox text={it.text} /> : <p className="text-[15px] leading-relaxed text-slate-600">{it.text}</p>;
     case 'info': return (
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl bg-teal-50 p-3 text-sm">
         {it.pairs.map(([k, val]) => <div key={k} className="contents"><dt className="text-slate-600">{k}</dt><dd className="font-semibold">{val}</dd></div>)}

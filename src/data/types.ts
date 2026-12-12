@@ -188,6 +188,9 @@ export interface CheckInRecord extends SyncBase {
   avgSteps?: number;
   /** Ø Protein pro Tag in der Woche */
   avgProteinG?: number;
+  /** Ø Fett und Kohlenhydrate pro Tag (aus dem Wochen-Bogen, nur zur Info) */
+  avgFatG?: number;
+  avgCarbsG?: number;
   /** Krafttrainings-Einheiten in der Woche */
   trainingSessions?: number;
   performance?: 'besser' | 'gleich' | 'schlechter';

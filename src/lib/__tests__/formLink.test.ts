@@ -18,11 +18,13 @@ describe('Browser-Formular', () => {
 
   it('ausgefüllte PDF liest die App wie eine von Hand ausgefüllte', async () => {
     const pdf = await fillPdf(await generateCheckInPdf({ ...x, online: true }), {
-      tag_gewicht_0: '80,4', tag_gewicht_1: '80,0', tag_kcalok_1: 'ja', schlaf: '7,5', hunger: '2', leistung: 'gleich', notiz: 'Alles gut 👍',
+      tag_gewicht_0: '80,4', tag_gewicht_1: '80,0', tag_kcal_1: '2000', tag_fett_1: '70', tag_kh_1: '210', schlaf: '7,5', hunger: '2', leistung: 'gleich', notiz: 'Alles gut 👍',
     });
     const r = await parseCheckInPdf(pdf);
     expect(r.clientId).toBe('k1');
     expect(r.draft.dailyWeightsKg).toEqual([80.4, 80]);
+    expect(r.draft.avgFatG).toBe(70);
+    expect(r.draft.avgCarbsG).toBe(210);
     expect(r.draft.sleepHours).toBe(7.5);
     expect(r.draft.hunger).toBe(2);
     expect(r.draft.performance).toBe('gleich');

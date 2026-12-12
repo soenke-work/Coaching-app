@@ -14,7 +14,7 @@ export type Item =
   /** fette Zwischenzeile */
   | { kind: 'note'; text: string }
   /** normaler Absatz */
-  | { kind: 'para'; text: string }
+  | { kind: 'para'; text: string; /** Text zum Kopieren (im Formular mit Kopier-Knopf, in der PDF hervorgehoben) */ copy?: boolean }
   /** Tabelle mit Bezeichnung → Wert (nur Anzeige) */
   | { kind: 'info'; pairs: [string, string][]; cols?: 1 | 2 }
   /** Kacheln (nur Anzeige), 3 pro Zeile */
@@ -133,10 +133,13 @@ async function layoutForm(opts: FormOpts, tight: boolean, breakAt = -1): Promise
       const it0 = row[0];
       if (it0.kind === 'note') { breakPoint(); need(16 + Math.min(estimate(sec.rows[ri + 1]), 274)); text(it0.text, M, y - 10, 9, bold); y -= 16; continue; }
       if (it0.kind === 'para') {
-        const ls = wrap(pdfSafe(it0.text), font, 9, contentW);
-        need(ls.length * 12 + 4);
-        for (const l of ls) { text(l, M, y - 9, 9, font, INK); y -= 12; }
-        y -= G.para;
+        const pad = it0.copy ? 8 : 0;
+        const ls = wrap(pdfSafe(it0.copy ? `„${it0.text}“` : it0.text), font, 9, contentW - 2 * pad);
+        need(ls.length * 12 + 4 + 2 * pad);
+        if (it0.copy) page.drawRectangle({ x: M, y: y - ls.length * 12 - 2 * pad + 2, width: contentW, height: ls.length * 12 + 2 * pad, color: INFO_BG });
+        y -= pad;
+        for (const l of ls) { text(l, M + pad, y - 9, 9, font, INK); y -= 12; }
+        y -= pad + G.para;
         continue;
       }
       if (it0.kind === 'tiles') {

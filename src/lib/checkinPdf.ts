@@ -57,6 +57,9 @@ const n = (v: number, d = 0) => v.toLocaleString('de-DE', { minimumFractionDigit
 const r10 = (v: number) => Math.round(v / 10) * 10;
 const signed = (v: number, d: number) => `${v > 0 ? '+' : v < 0 ? '-' : '±'}${n(Math.abs(v), d)}`;
 
+/** Satz für ChatGPT/Claude zum Tracken */
+export const TRACK_PROMPT = 'Rechne mir bitte Kalorien, Protein, Fett und Kohlenhydrate für alles aus, was ich heute gegessen und getrunken habe, und gib mir am Ende die Tagessumme. Ich hatte: …';
+
 export function weekDays(checkInDate: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(checkInDate, i - 6));
 }
@@ -64,9 +67,9 @@ export function weekDays(checkInDate: string): string[] {
 const DAY_COLS = [
   { key: 'gewicht', label: 'Gewicht morgens (kg)', type: 'text', w: 1.1 },
   { key: 'kcal', label: 'Kalorien', type: 'text', w: 1 },
-  { key: 'kcalok', label: 'Kalorien-Ziel eingehalten', type: 'check', w: 0.95 },
-  { key: 'protein', label: 'Protein (g)', type: 'text', w: 0.85 },
-  { key: 'proteinok', label: 'Protein-Ziel erreicht', type: 'check', w: 0.85 },
+  { key: 'protein', label: 'Protein (g)', type: 'text', w: 0.9 },
+  { key: 'fett', label: 'Fett (g)', type: 'text', w: 0.9 },
+  { key: 'kh', label: 'Kohlenhydrate (g)', type: 'text', w: 0.9 },
   { key: 'schritte', label: 'Schritte', type: 'text', w: 1 },
   { key: 'training', label: 'Krafttraining gemacht', type: 'check', w: 0.75 },
 ] as const;
@@ -104,8 +107,11 @@ export function sheetSections(x: WeekSheetInput): Section[] {
   out.push({
     title: 'Jeden Tag',
     rows: [
-      [{ kind: 'para', text: 'Gewicht morgens nach dem Toilettengang, vor dem Essen. Zahlen sind am genauesten; wenn du nicht trackst, reicht das Häkchen. Leere Felder sind okay.' }],
+      [{ kind: 'para', text: 'Gewicht morgens nach dem Toilettengang, vor dem Essen. Essen bitte jeden Tag tracken: Sag ChatGPT oder Claude, was du gegessen und getrunken hast (am besten ein Chat pro Tag), und trag hier die Tagessumme ein. Wie, steht weiter unten.' }],
       [{ kind: 'table', name: 'tag', rowLabels: days.map(d => `${WD[new Date(d).getUTCDay()]} ${de(d)}`), cols: DAY_COLS.map(c => ({ ...c })) }],
+      [{ kind: 'note', text: 'Satz zum Kopieren:' }],
+      [{ kind: 'para', copy: true, text: TRACK_PROMPT }],
+      [{ kind: 'para', text: 'So genau wie möglich: mit Mengen in Gramm, wenn du sie weißt (z. B. 150 g Reis gekocht, 200 g Hähnchenbrust, 1 EL Olivenöl). Unterwegs reicht eine gute Beschreibung, z. B. „mittelgroße Pizza Salami vom Italiener“. Getränke, Soßen und Öl nicht vergessen.' }],
     ],
   });
   const week: Section['rows'] = [
@@ -210,7 +216,7 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
   };
 
   // Tage
-  const weights: number[] = [], kcals: number[] = [], prots: number[] = [], steps: number[] = [];
+  const weights: number[] = [], kcals: number[] = [], prots: number[] = [], fats: number[] = [], carbs: number[] = [], steps: number[] = [];
   let kcalTicks = 0, protTicks = 0, sessions = 0, dayInfo = false, kcalNoInfo = 0, protNoInfo = 0;
   for (let i = 0; i < 7; i++) {
     const f = (c: string) => `tag_${c}_${i}`;
@@ -224,15 +230,17 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
     if (p != null) prots.push(p);
     else if (v[f('proteinok')] && targetProtein) { prots.push(targetProtein); protTicks++; }
     else protNoInfo++;
+    const fa = val(f('fett'), `Fett ${day}`, 0, 500); if (fa != null) fats.push(fa);
+    const kh = val(f('kh'), `Kohlenhydrate ${day}`, 0, 1500); if (kh != null) carbs.push(kh);
     const s = val(f('schritte'), `Schritte ${day}`, 0, 100000, 'schritte'); if (s != null) steps.push(s);
     if (v[f('training')]) sessions++;
-    if ([w, k, p, s].some(x => x != null) || ['kcalok', 'proteinok', 'training'].some(c => v[f(c)])) dayInfo = true;
+    if ([w, k, p, fa, kh, s].some(x => x != null) || ['kcalok', 'proteinok', 'training'].some(c => v[f(c)])) dayInfo = true;
   }
   if (weights.length) draft.dailyWeightsKg = weights;
   if (kcals.length) {
     draft.avgKcal = r10(avg(kcals));
     if (kcalTicks) warnings.push(`Kalorien: an ${kcalTicks} Tag${kcalTicks > 1 ? 'en' : ''} nur „Ziel eingehalten“ angehakt, dort mit dem Ziel (${n(targetKcal!)} kcal) gerechnet.`);
-    if (kcalNoInfo) warnings.push(`Kalorien: an ${kcalNoInfo} Tag${kcalNoInfo > 1 ? 'en' : ''} weder Wert noch Häkchen. Ø nur aus ${kcals.length} Tagen, liegt real eher höher.`);
+    if (kcalNoInfo) warnings.push(`Kalorien: an ${kcalNoInfo} Tag${kcalNoInfo > 1 ? 'en' : ''} keine Angabe. Ø nur aus ${kcals.length} Tagen, liegt real eher höher.`);
   }
   if (prots.length) {
     draft.avgProteinG = Math.round(avg(prots));
@@ -240,6 +248,8 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
     if (protNoInfo && protNoInfo < 7) warnings.push(`Protein: an ${protNoInfo} Tag${protNoInfo > 1 ? 'en' : ''} keine Angabe. Ø nur aus ${prots.length} Tagen.`);
   }
   if (!targetKcal && Object.keys(v).some(k => /^tag_(kcalok|proteinok)_/.test(k))) warnings.push('Häkchen bei Kalorien/Protein ohne Ziel im Bogen: nicht verrechnet.');
+  if (fats.length) draft.avgFatG = Math.round(avg(fats));
+  if (carbs.length) draft.avgCarbsG = Math.round(avg(carbs));
   if (steps.length) draft.avgSteps = Math.round(avg(steps));
   // Hevy-Klient ohne Häkchen: Trainings kommen aus dem Hevy-Export, nicht als 0 zählen
   if (dayInfo && !(sessions === 0 && kw('hevy'))) draft.trainingSessions = sessions;

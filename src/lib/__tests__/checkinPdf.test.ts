@@ -32,8 +32,10 @@ describe('Wochen-Check-in-PDF', () => {
     };
     [68.6, 68.2, 68.4, 68.0, 68.1, 67.9, 68.0].forEach((w, i) => { v[`tag_gewicht_${i}`] = String(w).replace('.', ','); });
     for (let i = 0; i < 7; i++) {
-      if (i < 5) v[`tag_kcal_${i}`] = '1.800'; else v[`tag_kcalok_${i}`] = true; // 2 Tage nur Häkchen
+      v[`tag_kcal_${i}`] = i < 5 ? '1.800' : '1.835';
       v[`tag_protein_${i}`] = '120';
+      v[`tag_fett_${i}`] = '60';
+      v[`tag_kh_${i}`] = i < 5 ? '180' : '190';
       v[`tag_schritte_${i}`] = '9000';
       if (i % 2 === 0) v[`tag_training_${i}`] = true;
     }
@@ -41,12 +43,21 @@ describe('Wochen-Check-in-PDF', () => {
     expect(r.clientId).toBe('abc-123');
     expect(r.draft.date).toBe('2026-12-18');
     expect(r.draft.dailyWeightsKg).toHaveLength(7);
-    expect(r.draft.avgKcal).toBe(1810); // (5×1800 + 2×1834)/7 = 1809,7 → 1810
+    expect(r.draft.avgKcal).toBe(1810); // (5×1800 + 2×1835)/7 = 1810
     expect(r.draft.avgProteinG).toBe(120);
+    expect(r.draft.avgFatG).toBe(60);
+    expect(r.draft.avgCarbsG).toBe(183);
     expect(r.draft.avgSteps).toBe(9000);
     expect(r.draft.trainingSessions).toBe(4);
     expect(r.draft.sleepHours).toBe(7.5);
     expect(r.draft).toMatchObject({ hunger: 3, energy: 4, performance: 'besser', cyclePhase: 'luteal', waistCm: 76, note: 'Lief gut' });
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('alte Bögen mit Häkchen „Ziel eingehalten“ lassen sich weiter einlesen', () => {
+    const r = checkInFromFields({ tag_kcal_0: '1800', tag_kcalok_1: 'ja', tag_protein_0: '120', tag_proteinok_1: 'ja' }, 'coaching-checkin-v1 client:x checkin:2026-12-18 kcal:2000 protein:130');
+    expect(r.draft.avgKcal).toBe(1900);
+    expect(r.draft.avgProteinG).toBe(125);
     expect(r.warnings.some(w => w.includes('Ziel eingehalten'))).toBe(true);
   });
 
@@ -56,7 +67,7 @@ describe('Wochen-Check-in-PDF', () => {
     expect(r.draft.dailyWeightsKg).toBeUndefined();
     expect(r.draft.bodyFatMethod).toBe('visual');
     expect(r.draft.trainingSessions).toBe(0);
-    expect(r.warnings.join(' ')).toMatch(/an 5 Tagen weder Wert noch Häkchen/);
+    expect(r.warnings.join(' ')).toMatch(/an 5 Tagen keine Angabe/);
     expect(r.warnings.join(' ')).toMatch(/Gewicht Tag 1: „680“/);
   });
 
