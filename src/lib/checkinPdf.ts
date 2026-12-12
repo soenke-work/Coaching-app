@@ -113,7 +113,7 @@ export function sheetSections(x: WeekSheetInput): Section[] {
   });
   const week: Section['rows'] = [
     [{ kind: 'text', name: 'datum', label: 'Check-in am (TT.MM.JJJJ)', w: 2, value: deFull(x.checkInDate) }, { kind: 'text', name: 'schlaf', label: 'Schlaf pro Nacht (Ø)', unit: 'Std.', w: 2 }],
-    [{ kind: 'text', name: 'schritte_woche', label: 'Ø Schritte pro Tag diese Woche (iPhone: App Health, Schritte, Ansicht W)', w: 4 }],
+    [{ kind: 'text', name: 'schritte_woche', label: 'Ø Schritte pro Tag diese Woche (iPhone: App Health > Schritte > W · Android: Google Fit oder Samsung Health, Wochenansicht)', w: 4 }],
     [{ kind: 'radio', name: 'hunger', label: 'Hunger (1 = kaum, 5 = ständig)', options: scale5 }],
     [{ kind: 'radio', name: 'energie', label: 'Energie (1 = sehr müde, 5 = top)', options: scale5 }],
     [{ kind: 'radio', name: 'leistung', label: 'Training im Vergleich zur Vorwoche', options: [{ value: 'besser', label: 'Stärker' }, { value: 'gleich', label: 'Gleich' }, { value: 'schlechter', label: 'Schwächer' }] }],
@@ -143,7 +143,7 @@ export function sheetSections(x: WeekSheetInput): Section[] {
   out.push({
     title: 'Messungen (alle 4 Wochen)',
     rows: [
-      [{ kind: 'para', text: 'Diese Woche bitte messen: morgens nüchtern, entspannt stehen, Maßband waagerecht und immer an derselben Stelle.' }],
+      [{ kind: 'para', text: 'Diese Woche bitte messen: morgens nüchtern, entspannt stehen, Maßband waagerecht und immer an derselben Stelle. Taille: auf Höhe des Bauchnabels · Hüfte: breiteste Stelle am Po · Brust: auf Höhe der Brustwarzen · Hals: direkt unter dem Kehlkopf · Arm und Oberschenkel: dickste Stelle, entspannt, immer dieselbe Seite.' }],
       [{ kind: 'text', name: 'taille', label: 'Taille (Bauchnabel)', unit: 'cm' }, { kind: 'text', name: 'huefte', label: 'Hüfte', unit: 'cm' }, { kind: 'text', name: 'brust', label: 'Brust', unit: 'cm' }, { kind: 'text', name: 'hals', label: 'Hals', unit: 'cm' }],
       [{ kind: 'text', name: 'arm', label: 'Arm', unit: 'cm' }, { kind: 'text', name: 'oberschenkel', label: 'Oberschenkel', unit: 'cm' }, { kind: 'text', name: 'kfa', label: 'Körperfett', unit: '%' }],
       [{ kind: 'radio', name: 'kfa_methode', label: 'Körperfett gemessen mit', options: [

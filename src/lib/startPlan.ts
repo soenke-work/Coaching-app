@@ -106,6 +106,7 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
     { icon: 'mond', text: 'Schlaf: möglichst 7–9 Stunden. Wenig Schlaf macht hungrig und bremst den Fortschritt.' },
     { icon: 'kalender', text: 'Tipp: Stell dir einen täglichen Wecker, z. B. um 21 Uhr: Essen und Gewicht in deinen Tracking-Chat schreiben. Dauert 2 Minuten.' },
     { icon: 'herz', text: 'Ein Ausrutscher ist kein Problem: einfach eintragen und am nächsten Tag normal weitermachen.' },
+    { icon: 'anpassen', text: 'Krank oder im Urlaub? Sag mir kurz Bescheid. Wiegen und Tracken so gut es geht weitermachen, ich passe den Plan an.' },
   ];
   const stepRamp: number[] = [];
   for (let s = x.steps.first; x.steps.first < x.steps.goal && stepRamp.length < 12; s += 1000) { stepRamp.push(Math.min(s, x.steps.goal)); if (s >= x.steps.goal) break; }
