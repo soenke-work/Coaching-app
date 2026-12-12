@@ -5,6 +5,7 @@ import { useSettings } from './hooks';
 import { db } from '../data/db';
 import { PdfShareButton } from './PdfShare';
 import { errorText } from './staleChunk';
+import { shareText } from './shareText';
 
 export const NOT_FILLED = 'In dieser PDF sind (fast) keine Felder ausgefüllt. Wurde sie digital ausgefüllt und gespeichert? Handschriftlich ausgefüllte oder eingescannte Bögen kann die App nicht lesen.';
 
@@ -14,6 +15,12 @@ export function IntakeButtons() {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [linkMsg, setLinkMsg] = useState<string>();
+  const sendLink = () => {
+    const url = settings!.formUrl!.trim().replace(/#.*$/, '');
+    void shareText(`Hier ist der Fragebogen für dein Coaching. Dauert etwa 10 Minuten, am Ende einfach auf „Senden“ tippen:\n${url}`).then(r => setLinkMsg(
+      r === 'kopiert' ? 'Text mit Link kopiert. Jetzt in WhatsApp einfügen.' : r === 'fehler' ? 'Teilen ging nicht. Bitte nochmal versuchen.' : undefined));
+  };
 
   const onFile = async (f?: File) => {
     if (!f) return;
@@ -48,8 +55,10 @@ export function IntakeButtons() {
           const { generateIntakePdf } = await import('../lib/intake');
           return { bytes: await generateIntakePdf({ coachName: settings?.coachName, logo: settings?.logoDataUrl }), fileName: 'Fragebogen.pdf', title: 'Fragebogen' };
         }} />
+      {settings?.formUrl && <Button variant="secondary" small onClick={sendLink}>🔗 Fragebogen-Link senden</Button>}
       <Button variant="secondary" small disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Liest …' : '📥 Ausgefüllte PDF einlesen'}</Button>
       <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
+      {linkMsg && <p className="w-full text-xs text-slate-500">{linkMsg}</p>}
       {error && <p className="w-full rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
     </div>
   );

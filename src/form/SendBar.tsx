@@ -6,9 +6,10 @@ import { useEffect, useState } from 'react';
 
 type Made = { bytes: Uint8Array; fileName: string; title: string };
 
-export function SendBar({ coachName, make, stamp }: { coachName?: string; make: () => Promise<Made>; stamp: string }) {
+export function SendBar({ coachName, make, stamp, missing = [] }: { coachName?: string; make: () => Promise<Made>; stamp: string; missing?: string[] }) {
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
   const [state, setState] = useState<'' | 'gesendet' | 'geladen' | 'fehler'>('');
   // Eingaben geändert: alte PDF verwerfen
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -36,8 +37,9 @@ export function SendBar({ coachName, make, stamp }: { coachName?: string; make: 
   };
   return (
     <div className="sticky bottom-0 -mx-4 space-y-2 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+      {!file && tried && missing.length > 0 && <p className="rounded-xl bg-amber-50 px-3 py-2 text-center text-sm text-amber-900">Zum Absenden fehlt noch: {missing.join(', ')}.</p>}
       {!file
-        ? <button type="button" disabled={busy} onClick={prepare} className="w-full rounded-2xl bg-teal-700 py-3.5 text-base font-semibold text-white disabled:opacity-60">{busy ? 'Wird erstellt …' : '✅ Fertig, Bogen erstellen'}</button>
+        ? <button type="button" disabled={busy} onClick={() => { setTried(true); if (!missing.length) void prepare(); }} className="w-full rounded-2xl bg-teal-700 py-3.5 text-base font-semibold text-white disabled:opacity-60">{busy ? 'Wird erstellt …' : '✅ Fertig, Bogen erstellen'}</button>
         : <button type="button" onClick={share} className="w-full rounded-2xl bg-teal-700 py-3.5 text-base font-semibold text-white">📤 An {who} senden</button>}
       {file && !state && <p className="text-center text-sm text-slate-500">Tippe auf „Senden“ und wähle WhatsApp (oder wie ihr sonst schreibt).</p>}
       {state === 'gesendet' && <p className="rounded-xl bg-teal-50 px-3 py-2 text-center text-sm text-teal-900">Danke! Deine Angaben bleiben hier gespeichert, falls du noch etwas ändern willst.</p>}

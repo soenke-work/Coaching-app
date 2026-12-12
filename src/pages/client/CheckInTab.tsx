@@ -20,6 +20,7 @@ import { errorText } from '../../ui/staleChunk';
 import { useSettings } from '../../ui/hooks';
 import type { CheckInImport, WeekSheetInput } from '../../lib/checkinPdf';
 import { encodePayload, formLink } from '../../form/link';
+import { shareText } from '../../ui/shareText';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
 
 const PERF = { besser: '↑', gleich: '→', schlechter: '↓' } as const;
@@ -191,11 +192,11 @@ function LinkShareButton({ base, input, onShared, disabled }: { base: string; in
   const text = (l: string) => `Hier ist dein Wochen-Check-in. Einfach antippen, jeden Tag kurz ausfüllen und vor unserem Termin abschicken:\n${l}`;
   const share = () => {
     if (!link) return;
-    if (navigator.share) {
-      navigator.share({ text: text(link) }).then(onShared, (e: Error) => { if (e.name !== 'AbortError') setMsg('Teilen ging nicht. Bitte nochmal versuchen.'); });
-    } else {
-      navigator.clipboard.writeText(text(link)).then(() => { setMsg('Text mit Link kopiert. Jetzt in WhatsApp einfügen.'); setTimeout(onShared, 2500); }, () => setMsg('Kopieren ging nicht.'));
-    }
+    void shareText(text(link)).then(r => {
+      if (r === 'geteilt') onShared();
+      else if (r === 'kopiert') { setMsg('Text mit Link kopiert. Jetzt in WhatsApp einfügen.'); setTimeout(onShared, 2500); }
+      else if (r === 'fehler') setMsg('Teilen ging nicht. Bitte nochmal versuchen.');
+    });
   };
   return (
     <div className="flex flex-col items-end gap-1">

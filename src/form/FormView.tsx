@@ -175,7 +175,7 @@ export function SectionView({ s, v, set, defaultRow = 0 }: { s: Section; v: Valu
       <h2 className="mb-3 text-lg font-bold text-teal-800">{s.title}</h2>
       <div className="space-y-4">
         {s.rows.map((row, i) => (
-          <div key={i} className={row.length > 1 && row.every(x => x.kind === 'text' && (x.lines ?? 1) === 1) ? 'grid grid-cols-2 gap-3' : 'space-y-4'}>
+          <div key={i} className={row.length > 1 && row.every(x => x.kind === 'text' && (x.lines ?? 1) === 1) ? 'grid grid-cols-2 items-end gap-3' : 'space-y-4'}>
             {row.map((it, j) => <ItemView key={j} it={it} v={v} set={set} defaultRow={defaultRow} />)}
           </div>
         ))}

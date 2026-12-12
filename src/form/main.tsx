@@ -5,8 +5,14 @@ import './form.css';
 import type { WeekSheetInput } from '../lib/checkinPdf';
 import { decodePayload } from './link';
 import WeekForm from './WeekForm';
+import IntakeForm from './IntakeForm';
 
-type Loaded = { kind: 'w'; x: WeekSheetInput } | { kind: 'fehler' } | undefined;
+type Loaded = { kind: 'w'; x: WeekSheetInput } | { kind: 'f' } | { kind: 'fehler' } | undefined;
+
+/** Einstellungen der Formular-Seite (config.json neben index.html), z. B. { "coachName": "…" } */
+async function loadConfig(): Promise<{ coachName?: string }> {
+  try { const r = await fetch('./config.json', { cache: 'no-cache' }); return r.ok ? await r.json() : {}; } catch { return {}; }
+}
 
 /** Optionales Logo neben der Seite (logo.png), erscheint auch in der PDF */
 async function loadLogo(): Promise<string | undefined> {
@@ -35,11 +41,13 @@ function Shell({ logo, coach, children }: { logo?: string; coach?: string; child
 function App() {
   const [data, setData] = useState<Loaded>();
   const [logo, setLogo] = useState<string>();
+  const [coach, setCoach] = useState<string>();
   useEffect(() => {
     void loadLogo().then(setLogo);
-    const m = location.hash.match(/^#(w)=(.+)$/);
-    if (!m) { setData({ kind: 'fehler' }); return; }
-    decodePayload<WeekSheetInput>(m[2]).then(x => setData({ kind: 'w', x }), () => setData({ kind: 'fehler' }));
+    const m = location.hash.match(/^#w=(.+)$/);
+    // ohne Wochen-Daten im Link: Fragebogen für Neukunden
+    if (!m) { void loadConfig().then(c => { setCoach(c.coachName); document.title = 'Fragebogen'; setData({ kind: 'f' }); }); return; }
+    decodePayload<WeekSheetInput>(m[1]).then(x => setData({ kind: 'w', x }), () => setData({ kind: 'fehler' }));
   }, []);
   if (!data) return <Shell><p className="py-10 text-center text-slate-500">Lädt …</p></Shell>;
   if (data.kind === 'fehler') return (
@@ -50,6 +58,7 @@ function App() {
       </div>
     </Shell>
   );
+  if (data.kind === 'f') return <Shell logo={logo} coach={coach}><IntakeForm coachName={coach} logo={logo} /></Shell>;
   return <Shell logo={logo} coach={data.x.coachName}><WeekForm x={data.x} logo={logo} /></Shell>;
 }
 

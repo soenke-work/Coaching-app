@@ -150,7 +150,7 @@ function CoachCard() {
             {s?.logoDataUrl && <Button small variant="ghost" onClick={() => saveSettings({ logoDataUrl: undefined })}>Entfernen</Button>}
           </div>
         </Field>
-        <Field label="Formular-Adresse (für Links an Klienten)" info="Adresse der eigenen Formular-Seite (ohne Bezug zu dieser App). Ist sie eingetragen, gibt es beim Wochen-Bogen zusätzlich „Link senden“. Die Daten stehen im Link hinter dem #, sie gehen an keinen Server.">
+        <Field label="Formular-Adresse (für Links an Klienten)" info="Adresse der eigenen Formular-Seite (ohne Bezug zu dieser App). Ist sie eingetragen, gibt es beim Fragebogen und beim Wochen-Bogen zusätzlich „Link senden“. Die Daten stehen im Link hinter dem #, sie gehen an keinen Server.">
           <div className="flex gap-2"><TextInput value={formUrl} onChange={setFormUrl} placeholder="https://…" /><Button variant="secondary" onClick={() => saveSettings({ formUrl: formUrl.trim() || undefined })} disabled={formUrl.trim() === (s?.formUrl ?? '')}>Speichern</Button></div>
         </Field>
       </div>

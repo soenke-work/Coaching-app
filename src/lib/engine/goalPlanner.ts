@@ -16,17 +16,8 @@ export const WISHES: { id: Wish; label: string; hint: string; for: 'aufbau' | 'a
  * Abnehmen offen = bis athletischer KFA. Alles offen = Planungszeitraum (12 Monate).
  */
 export type MainGoalId = 'abnehmen' | 'formen' | 'aufbau' | 'halten' | 'aussehen';
-/** Zielfigur in Alltagssprache (mehrere möglich) */
-export type Look = 'schlanker' | 'flach' | 'bauchmuskeln' | 'straffer' | 'muskuloeser' | 'breiter' | 'po_beine';
-export const LOOKS: { id: Look; label: string }[] = [
-  { id: 'schlanker', label: 'Etwas schlanker' },
-  { id: 'flach', label: 'Flacher Bauch' },
-  { id: 'bauchmuskeln', label: 'Bauchmuskeln sichtbar' },
-  { id: 'straffer', label: 'Straffer / definierter' },
-  { id: 'muskuloeser', label: 'Muskulöser / sportlicher' },
-  { id: 'breiter', label: 'Breiter (Schultern, Brust, Rücken)' },
-  { id: 'po_beine', label: 'Mehr Po / Beine' },
-];
+import { LOOKS, type Look } from './looks';
+export { LOOKS, type Look };
 /** Optionen, bei denen Muskelaufbau mit drin ist */
 export const MUSCLE_LOOKS: Look[] = ['muskuloeser', 'breiter', 'po_beine'];
 /** Ziel-KFA zu einer Zielfigur [Praxis]; undefined = kein KFA-Ziel (Muskel-Optionen) */

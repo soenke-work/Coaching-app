@@ -40,7 +40,7 @@ export default function WeekForm({ x, logo }: { x: WeekSheetInput; logo?: string
       <header className="space-y-1 px-1">
         <p className="text-2xl font-bold text-slate-900">Wochen-Check-in</p>
         <p className="text-slate-600">Woche {de(days[0])} bis {de(x.checkInDate)}{x.clientName ? ` · ${x.clientName}` : ''}</p>
-        <p className="pt-1 text-sm text-slate-500">Am besten jeden Tag kurz eintragen. Alles bleibt nur auf deinem Handy gespeichert, bis du es abschickst. Leere Felder sind okay.</p>
+        <p className="pt-1 text-sm text-slate-500">Am besten jeden Tag kurz eintragen. Deine Angaben bleiben auf diesem Handy gespeichert, bis du sie abschickst. Öffne den Link deshalb immer auf demselben Handy. Leere Felder sind okay.</p>
       </header>
       {sections.map(s => <SectionView key={s.title} s={s} v={v} set={set} defaultRow={defaultRow} />)}
       <SendBar coachName={x.coachName} make={make} stamp={JSON.stringify(v)} />
