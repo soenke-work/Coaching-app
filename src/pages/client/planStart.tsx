@@ -41,7 +41,7 @@ export async function startPlanSegment(opts: {
   rec.carbsG = Math.max(0, Math.round((rec.kcal - rec.proteinG * 4 - rec.fatG * 9) / 4));
   await savePhase(rec);
   if (client.goal && opts.planned !== false) {
-    const g = normalizeGoal(client.goal);
+    const g = normalizeGoal(client.goal, client.goal.startWeightKg ?? cur.weightKg);
     const first = !g.startedAt;
     await saveClient({ ...client, goal: {
       ...g, strategy: strategy ?? g.strategy ?? full.goal?.chosen,

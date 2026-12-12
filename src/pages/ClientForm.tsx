@@ -96,11 +96,13 @@ export default function ClientForm() {
     for (let s = 0; s < STEPS.length; s++) { const e = validate(s); if (e) { setError(e); setStep(s); return; } }
     const rec: ClientRecord = {
       id: existing?.id ?? newId(), createdAt: existing?.createdAt ?? now(), updatedAt: now(),
-      name: name.trim(), consentDate, profile: p as ClientProfile, goal, notes: existing ? existing.notes : intake?.notes,
+      name: name.trim(), consentDate, goal,
+      // neu eingetragener KFA zählt ab heute (auch gegenüber älteren Check-in-Messungen und laufender Plan-Phase)
+      profile: { ...p, bodyFatSetAt: p.bodyFatPct != null && p.bodyFatPct !== existing?.profile.bodyFatPct ? todayIso() : p.bodyFatSetAt } as ClientProfile, notes: existing ? existing.notes : intake?.notes,
     };
     await saveClient(rec);
     // neuer Klient mit Ziel: direkt zum Ziel-Planer, dort Plan auswählen und starten
-    nav(`/klient/${rec.id}${!existing && goal?.directions?.length ? '/ziel' : ''}`, { replace: true });
+    nav(`/klient/${rec.id}${!existing && goal?.main ? '/ziel' : ''}`, { replace: true });
   };
 
   const navy = (() => {
@@ -109,6 +111,16 @@ export default function ClientForm() {
     } catch { /* ungültig */ }
     return undefined;
   })();
+  // KFA-Feld leer → Navy-Wert automatisch eintragen (und weiter nachführen, solange er nicht von Hand geändert wurde)
+  const [autoNavy, setAutoNavy] = useState(false);
+  const navyR = navy != null ? Math.round(navy * 10) / 10 : undefined;
+  useEffect(() => {
+    if (navyR == null) return;
+    if (p.bodyFatPct == null || (autoNavy && p.bodyFatPct !== navyR)) {
+      setP(prev => ({ ...prev, bodyFatPct: navyR, bodyFatMethod: 'navy' }));
+      setAutoNavy(true);
+    }
+  }, [navyR]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -147,13 +159,14 @@ export default function ClientForm() {
           {step === 1 && <>
             <p className="text-sm text-slate-500">Optional, aber wichtig für Genauigkeit: Mit KFA werden Grundumsatz (Cunningham), Protein und Erfahrungsstufe deutlich genauer.</p>
             <Grid>
-              <Field label="Körperfett (KFA)" info="Optional. Mit KFA rechnet die App den Grundumsatz über die fettfreie Masse, das ist bei sehr schlanken oder sehr schweren Menschen genauer [Studie]. Auch das Abnehm-Tempo richtet sich danach."><NumInput value={p.bodyFatPct} onChange={v => set('bodyFatPct', v)} unit="%" /></Field>
+              <Field label="Körperfett (KFA)" info="Optional. Mit KFA rechnet die App den Grundumsatz über die fettfreie Masse, das ist bei sehr schlanken oder sehr schweren Menschen genauer [Studie]. Auch das Abnehm-Tempo richtet sich danach."><NumInput value={p.bodyFatPct} onChange={v => { setAutoNavy(false); set('bodyFatPct', v); }} unit="%" /></Field>
               <Field label="Messmethode" info="Bestimmt, wie genau der KFA ist: DEXA ca. ±2 %-Punkte, Caliper oder Navy ca. ±3–4, Körperfettwaage (BIA) bis ±5 [Studie]. Für den Verlauf immer dieselbe Methode nehmen."><Select value={p.bodyFatMethod} onChange={v => set('bodyFatMethod', v)} options={bfMethodOptions} /></Field>
             </Grid>
             {p.bodyFatPct != null && p.weightKg && <p className="text-sm text-slate-600">Fettfreie Masse: <b>{n1(fatFreeMass(p.weightKg, p.bodyFatPct))} kg</b></p>}
             <div className="rounded-xl bg-slate-50 p-3">
               <div className="mb-2 font-medium">Umfänge &amp; Navy-Rechner</div>
               {p.sex && <p className="mb-3 text-xs text-slate-500">{navyMeasureGuide[p.sex]}</p>}
+              <p className="mb-3 text-xs font-medium text-slate-600">{f ? 'Navy (Frauen): Größe, Hals, Taille, Hüfte.' : 'Navy (Männer): Größe, Hals, Bauch.'} Die anderen Umfänge sind nur für den Verlauf.</p>
               <Grid>
                 <Field label="Hals" info="Für die Navy-Formel (KFA aus Umfängen). Maßband waagerecht, morgens, entspannt, nicht einziehen."><NumInput value={p.neckCm} onChange={v => set('neckCm', v)} unit="cm" /></Field>
                 <Field label={f ? 'Taille (schmalste Stelle)' : 'Bauch (Nabelhöhe)'}><NumInput value={p.waistCm} onChange={v => set('waistCm', v)} unit="cm" /></Field>
@@ -161,10 +174,11 @@ export default function ClientForm() {
               </Grid>
               {navy != null && (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card p-2 ring-1 ring-slate-200">
-                  <span className="text-sm">Navy-KFA: <b>{n1(navy)} %</b></span>
-                  <Button small variant="secondary" onClick={() => { set('bodyFatPct', Math.round(navy * 10) / 10); set('bodyFatMethod', 'navy'); }}>Übernehmen</Button>
+                  <span className="text-sm">Navy-KFA: <b>{n1(navy)} %</b>{autoNavy && p.bodyFatPct === navyR && <span className="text-slate-500"> · als KFA eingetragen</span>}</span>
+                  {p.bodyFatPct !== navyR && <Button small variant="secondary" onClick={() => { set('bodyFatPct', navyR); set('bodyFatMethod', 'navy'); setAutoNavy(true); }}>Übernehmen</Button>}
                 </div>
               )}
+              {navy != null && !f && navy < 10 && <p className="mt-2 text-xs text-amber-700">Unter 10 %: Die Navy-Formel unterschätzt schlanke, trainierte Männer oft um einige Prozentpunkte (viel Hals-Umfang durch Training) [Studie]. Wenn möglich mit Caliper oder DEXA gegenprüfen.</p>}
               <div className="mt-3 grid gap-4 sm:grid-cols-3">
                 {!f && <Field label="Hüfte" info="Für die Navy-Formel bei Frauen und für den Verlauf. An der breitesten Stelle, Maßband waagerecht."><NumInput value={p.hipCm} onChange={v => set('hipCm', v)} unit="cm" /></Field>}
                 <Field label="Brust" info="Nur für den Verlauf, damit Fortschritt sichtbar wird. Fließt in keine Berechnung ein."><NumInput value={p.chestCm} onChange={v => set('chestCm', v)} unit="cm" /></Field>
@@ -279,7 +293,7 @@ export default function ClientForm() {
             </div>
           </>}
 
-          {step === 6 && <GoalEditor goal={goal ? normalizeGoal(goal) : undefined} onChange={setGoal} sex={p.sex} />}
+          {step === 6 && <GoalEditor goal={goal ? normalizeGoal(goal, goal.startWeightKg ?? p.weightKg) : undefined} onChange={setGoal} sex={p.sex} />}
         </div>
         {error && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       </Card>

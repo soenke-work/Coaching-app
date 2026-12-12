@@ -30,7 +30,9 @@ export interface CurrentState {
 export function currentState(p: ClientProfile, checkIns: CheckInRecord[]): CurrentState {
   const sorted = [...checkIns].sort((a, b) => b.date.localeCompare(a.date));
   const lastW = sorted.find(c => weekWeight(c) != null);
-  const lastBf = sorted.find(c => c.bodyFatPct != null);
+  let lastBf = sorted.find(c => c.bodyFatPct != null);
+  // im Profil neu eingetragener KFA (nach der letzten Check-in-Messung) zählt sofort
+  if (lastBf && p.bodyFatPct != null && p.bodyFatSetAt && p.bodyFatSetAt >= lastBf.date) lastBf = undefined;
   return {
     weightKg: lastW ? weekWeight(lastW)! : p.weightKg,
     bodyFatPct: lastBf?.bodyFatPct ?? p.bodyFatPct,
@@ -75,6 +77,8 @@ export interface FullResult {
   goalBase?: NutritionBase;
   /** Zeitraum des Ziels ist abgelaufen */
   goalExpired?: boolean;
+  /** kein KFA vorhanden und keine BMI-Schätzung freigegeben: kein Plan */
+  bfMissing?: boolean;
   /** KFA für die Planung aus dem Gewichtsverlauf geschätzt (keine neue Messung seit Phasenstart) */
   planBf?: { value: number; estimated: boolean };
   /** Laufende Plan-Phase passt nicht mehr zum Plan: nächster Schritt fällig */
@@ -141,18 +145,21 @@ export function computeAll(
   let goalExpired = false;
   let planBf: FullResult['planBf'];
   let phaseDue: PhaseDue | undefined;
-  const g = client.goal ? normalizeGoal(client.goal) : undefined;
-  if (g && g.directions?.length) {
+  const g = client.goal ? normalizeGoal(client.goal, client.goal.startWeightKg ?? input.weightKg) : undefined;
+  const bfMissing = !!g?.main && input.bodyFatPct == null && !client.profile.allowBfEstimate;
+  if (g?.main && !bfMissing) {
     const todayIso = today.toISOString().slice(0, 10);
     const elapsed = g.startedAt ? weeksBetween(g.startedAt, todayIso) : 0;
     const weeks = g.mode === 'asap' ? undefined
       : g.mode === 'datum' && g.eventDate ? weeksUntil(todayIso, g.eventDate) : monthsToWeeks(g.months ?? 6) - elapsed;
-    const horizonWeeks = cfg.plan.horizonWeeks - elapsed;
+    // offenes Ziel: rollierender Planungszeitraum ab heute
+    const horizonWeeks = cfg.plan.horizonWeeks;
     // laufende Plan-Phase: KFA ohne neue Messung aus dem Gewichtsverlauf schätzen
     const planPhase = activePhase?.planRole ? activePhase : undefined;
     let bfForPlan = input.bodyFatPct;
     if (planPhase) {
-      const measuredSince = checkIns.some(c => c.bodyFatPct != null && c.date >= planPhase.startDate);
+      const measuredSince = checkIns.some(c => c.bodyFatPct != null && c.date >= planPhase.startDate)
+        || (client.profile.bodyFatPct != null && !!client.profile.bodyFatSetAt && client.profile.bodyFatSetAt >= planPhase.startDate);
       const est = measuredSince ? undefined : estimateBf(planPhase, input.weightKg);
       if (est != null) bfForPlan = est;
       if (bfForPlan != null) planBf = { value: bfForPlan, estimated: est != null };
@@ -165,9 +172,7 @@ export function computeAll(
         noHardCut: !!(client.profile.eatingDisorderHistory || client.profile.pregnantOrBreastfeeding),
         activeRole: planPhase?.planRole,
         weeksInDeficit: deficitRole ? Math.floor(weeksBetween(planPhase!.startDate, todayIso)) : 0,
-      }, { ...progressAdjusted(toGoalInput(g, weeks), g, input.weightKg, bfForPlan), horizonWeeks: Math.max(1, horizonWeeks) }, cfg);
-      // offener Zeitraum (12 Monate) seit Planstart abgelaufen
-      if (goal.horizon && g.mode === 'asap' && horizonWeeks <= 0.5) { goal = undefined; goalExpired = true; }
+      }, { ...progressAdjusted(toGoalInput(g, weeks), g, input.weightKg, bfForPlan), horizonWeeks }, cfg);
     }
     if (goal) {
       const base: NutritionBase = {
@@ -210,21 +215,42 @@ export function computeAll(
       weightKg: input.weightKg, heightCm: input.heightCm,
     }, cfg);
   }
-  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition, goalBase, goalExpired, planBf, phaseDue, steps, stepsFromCheckIns, stepOption: stepOpt };
+  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition, goalBase, goalExpired, bfMissing, planBf, phaseDue, steps, stepsFromCheckIns, stepOption: stepOpt };
 }
 
-/** Altes Zielformat in das neue übersetzen */
-export function normalizeGoal(goal: GoalSettings): GoalSettings {
+/**
+ * Älteres Zielformat in das aktuelle übersetzen (Hauptziel + absolute Zielwerte).
+ * baseWeightKg: Ausgangsgewicht für alte „x kg ab/zu“-Ziele (Planstart, sonst aktuelles Gewicht).
+ */
+export function normalizeGoal(goal: GoalSettings, baseWeightKg?: number): GoalSettings {
   // entfernte Wünsche (z. B. früheres „muskelerhalt“) still herausfiltern
   const known = new Set<string>(WISHES.map(w => w.id));
   const g: GoalSettings = goal.wishes?.some(w => !known.has(w)) ? { ...goal, wishes: goal.wishes.filter(w => known.has(w)) } : goal;
-  if (g.directions) return g;
-  const n: GoalSettings = { mode: g.mode, months: g.months, eventDate: g.eventDate, eventName: g.eventName, wishes: g.wishes };
-  if (g.type === 'muskel') return { ...n, directions: ['muskel'], muscleMode: 'kg', muscleKg: g.amountKg };
-  if (g.type === 'gewicht_zu') return { ...n, directions: ['zunehmen'], gainMode: 'kg', gainKg: g.amountKg };
-  if (g.type === 'kfa') return { ...n, directions: ['abnehmen'], lossMode: 'kfa', targetBfPct: g.targetBfPct };
-  if (g.type === 'gewicht_ab') return { ...n, directions: ['abnehmen'], lossMode: 'kg', lossKg: g.amountKg };
-  return { ...n, directions: [] };
+  if (g.main) return g;
+  let d = new Set(g.directions ?? []);
+  let o: GoalSettings = g;
+  if (!g.directions && g.type) {
+    // ganz altes Format (ein Zieltyp)
+    o = { ...g, ...(g.type === 'muskel' ? { muscleMode: 'kg', muscleKg: g.amountKg } : g.type === 'gewicht_zu' ? { gainMode: 'kg', gainKg: g.amountKg }
+      : g.type === 'kfa' ? { lossMode: 'kfa' } : { lossMode: 'kg', lossKg: g.amountKg }) } as GoalSettings;
+    d = new Set([g.type === 'muskel' ? 'muskel' : g.type === 'gewicht_zu' ? 'zunehmen' : 'abnehmen'] as const);
+  }
+  const base = baseWeightKg;
+  const lossW = o.lossMode === 'kg' && o.lossKg && base ? Math.round((base - o.lossKg) * 10) / 10 : undefined;
+  const gainW = o.gainMode === 'kg' && o.gainKg && base ? Math.round((base + o.gainKg) * 10) / 10 : undefined;
+  const bf = o.lossMode === 'kfa' || !o.lossMode || (d.has('abnehmen') && (d.has('muskel') || d.has('zunehmen'))) ? o.targetBfPct : undefined;
+  const common: GoalSettings = {
+    mode: o.mode, months: o.months, eventDate: o.eventDate, eventName: o.eventName, wishes: g.wishes, strategy: o.strategy,
+    startedAt: o.startedAt, startWeightKg: o.startWeightKg, startBfPct: o.startBfPct,
+  };
+  const build = d.has('muskel') || d.has('zunehmen');
+  if (d.has('abnehmen') && build) return { ...common, main: 'formen', targetBfPct: bf, targetWeightKg: lossW };
+  if (d.has('abnehmen')) return { ...common, main: 'abnehmen', targetBfPct: bf, targetWeightKg: lossW };
+  if (build) return {
+    ...common, main: 'aufbau', muscleKg: o.muscleMode === 'kg' ? o.muscleKg : undefined, targetWeightKg: gainW,
+    endMode: o.endMode, endBfPct: o.endBfPct, endWeightKg: o.endWeightKg,
+  };
+  return { ...common, main: 'halten' };
 }
 
 /**
@@ -239,24 +265,21 @@ export function progressAdjusted(gi: GoalInput, g: GoalSettings, weightKg: numbe
     const gained = weightKg * (1 - bfPct / 100) - g.startWeightKg * (1 - g.startBfPct / 100);
     out.muscle = { kg: Math.max(DONE, gi.muscle.kg - Math.max(0, gained)) };
   }
-  if (gi.gain?.kg != null) out.gain = { kg: Math.max(DONE, g.startWeightKg + gi.gain.kg - weightKg) };
-  if (gi.loss?.kg != null) out.loss = { kg: Math.max(DONE, weightKg - (g.startWeightKg - gi.loss.kg)) };
   return out;
 }
 
-export function toGoalInput(g: GoalSettings, weeks?: number): GoalInput {
-  const d = new Set(g.directions ?? []);
+/** Ziel (aktuelles Format) → Eingabe für den Ziel-Planer */
+export function toGoalInput(goal: GoalSettings, weeks?: number): GoalInput {
+  const g = normalizeGoal(goal);
+  const main = g.main ?? 'halten';
+  const tw = g.targetWeightKg || undefined, bf = g.targetBfPct || undefined;
+  const base = { main, weeks, wishes: g.wishes, strategy: g.strategy };
+  if (main === 'abnehmen') return { ...base, loss: { weightKg: tw, bfPct: bf } };
+  if (main === 'formen') return { ...base, loss: { bfPct: bf }, floorWeightKg: tw };
+  if (main === 'halten') return { ...base, loss: bf ? { bfPct: bf } : undefined };
   return {
-    weeks,
-    muscle: d.has('muskel') ? { kg: g.muscleMode === 'kg' ? g.muscleKg : undefined } : undefined,
-    gain: d.has('zunehmen') ? { kg: g.gainMode === 'kg' ? g.gainKg : undefined } : undefined,
-    loss: d.has('abnehmen')
-      ? g.lossMode === 'kg' ? { kg: g.lossKg } : g.lossMode === 'kfa' ? { bfPct: g.targetBfPct } : {}
-      : undefined,
-    wishes: g.wishes,
-    strategy: g.strategy,
-    end: (d.has('muskel') || d.has('zunehmen')) && g.endMode === 'kfa' && g.endBfPct ? { bfPct: g.endBfPct }
-      : (d.has('muskel') || d.has('zunehmen')) && g.endMode === 'kg' && g.endWeightKg ? { weightKg: g.endWeightKg } : undefined,
+    ...base, muscle: { kg: g.muscleKg || undefined }, gain: tw ? { weightKg: tw } : undefined,
+    end: g.endMode === 'kfa' && g.endBfPct ? { bfPct: g.endBfPct } : g.endMode === 'kg' && g.endWeightKg ? { weightKg: g.endWeightKg } : undefined,
   };
 }
 

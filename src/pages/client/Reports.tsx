@@ -4,7 +4,7 @@ import { fmtDate } from '../../data/compute';
 import { phaseConfig } from '../../lib/engine';
 import { evaluateWeeks } from '../../lib/weeks';
 import { stepTargetAt } from '../../lib/steps';
-import { progressReport, quarterReport, quarters, reportPreview, type ReportCtx } from '../../lib/reports';
+import { goalType, progressReport, quarterReport, quarters, reportPreview, type ReportCtx } from '../../lib/reports';
 import { Card, Field, Segmented, Select, TextArea, Toggle } from '../../ui/kit';
 import { PdfShareButton } from '../../ui/PdfShare';
 import { useSettings } from '../../ui/hooks';
@@ -40,7 +40,7 @@ export function ReportCard(props: Pick<TabProps, 'client' | 'checkIns' | 'phases
   const [qn, setQn] = useState(String(defaultQ?.n ?? 1));
   const q = qs.find(x => String(x.n) === qn) ?? defaultQ;
   const [note, setNote] = useState('');
-  const [withTraining, setWithTraining] = useState(!!client.goal?.directions?.includes('muskel'));
+  const [withTraining, setWithTraining] = useState(goalType(client.goal) === 'muskel' || client.goal?.main === 'formen');
   const preview = useMemo(() => {
     if (!checkIns.length || (mode === 'quartal' && !q)) return undefined;
     if (mode === 'quartal') return reportPreview(quarterReport(ctx, q!, withTraining));

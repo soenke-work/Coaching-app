@@ -84,8 +84,8 @@ describe('Quartalsbericht', () => {
 describe('Zwischen- und Abschlussbericht', () => {
   const cis = makeCheckIns();
   it('Ziel-Typ', () => {
-    expect(goalType(['abnehmen', 'muskel'])).toBe('rekomp');
-    expect(goalType(['muskel'])).toBe('muskel');
+    expect(goalType({ mode: 'asap', directions: ['abnehmen', 'muskel'] })).toBe('rekomp');
+    expect(goalType({ mode: 'asap', main: 'aufbau' })).toBe('muskel');
   });
   it('Ziel erreicht nur ab 100 %', () => {
     const ok = progressReport(ctx(client({ directions: ['abnehmen'], lossMode: 'kg', lossKg: 4, mode: 'asap' }), cis), 'abschluss', false);

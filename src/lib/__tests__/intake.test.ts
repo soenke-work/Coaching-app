@@ -34,7 +34,7 @@ describe('Fragebogen-PDF', () => {
       allergies: 'Laktose', sleepHours: 7, stress: 3, eatingDisorderHistory: false, pregnantOrBreastfeeding: false,
       cardio: [{ type: 'laufen', minutesPerSession: 30, sessionsPerWeek: 2 }],
     });
-    expect(r.goal).toMatchObject({ directions: ['muskel', 'abnehmen'], lossMode: 'kg', lossKg: 5, mode: 'monate', months: 6, wishes: ['diet_breaks'] });
+    expect(r.goal).toMatchObject({ main: 'formen', targetWeightKg: 63.5, mode: 'monate', months: 6, wishes: ['diet_breaks'] });
     expect(r.notes).toMatch(/Knie/);
     expect(r.warnings).toEqual([]);
   });
@@ -44,7 +44,7 @@ describe('Fragebogen-PDF', () => {
     expect(r.warnings.join(' ')).toMatch(/Größe.*nicht lesbar/);
     expect(r.warnings.join(' ')).toMatch(/Gewicht.*unplausibel/);
     expect(r.warnings.join(' ')).toMatch(/Einwilligung/);
-    expect(r.goal?.directions).toEqual(['abnehmen']);
+    expect(r.goal?.main).toBe('abnehmen');
   });
 
   it('Datumsformate', () => {
@@ -98,7 +98,7 @@ describe('Andere PDF-Programme (z. B. Apple)', () => {
       ['geschlecht'],
     ));
     expect(r.profile).toMatchObject({ equipment: 'studio', dietForm: 'vegan', stress: 4, tracking: 'geschaetzt', sex: 'f' });
-    expect(r.goal?.directions).toEqual(['muskel']);
+    expect(r.goal?.main).toBe('aufbau');
     expect(r.warnings.join(' ')).not.toContain('Einwilligung');
   });
   it('übliche Schreibweisen', () => {

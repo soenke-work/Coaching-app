@@ -6,6 +6,7 @@
 import { WISHES, type BfMethod, type CardioEntry, type CardioType } from './engine';
 import type { ClientProfile, GoalDirection, GoalSettings } from '../data/types';
 import { buildFormPdf, num, parseDate, readPdf, scale5, yesNo, type Section } from './pdfForm';
+import { normalizeGoal } from '../data/compute';
 import { countWeekdays, readNumber, type NumberKind } from './parseInput';
 
 export { num, parseDate };
@@ -245,6 +246,8 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
     const ak = n('abnehmen_kg', 'Ziel Abnehmen', 0.1, 150), zk = n('ziel_kfa', 'Ziel Körperfett', 3, 50);
     if (dirs.includes('abnehmen')) {
       if (ak) { goal.lossMode = 'kg'; goal.lossKg = ak; } else if (zk) { goal.lossMode = 'kfa'; goal.targetBfPct = zk; }
+      // Abnehmen + Muskeln: kg = Gewicht, unter das es nicht gehen soll; KFA = eigentliches Ziel
+      if (ak && zk && dirs.includes('muskel')) goal.targetBfPct = zk;
     }
     const gk = n('zunehmen_kg', 'Ziel Zunehmen', 0.1, 50); if (dirs.includes('zunehmen') && gk) { goal.gainMode = 'kg'; goal.gainKg = gk; }
     const months = n('monate', 'Monate', 0.5, 60, 'monate');
@@ -267,6 +270,8 @@ export function intakeFromFields(v: Record<string, string>): IntakeResult {
       const ek = n('ende_kfa', 'Ende bei Körperfett', 3, 50), eg = n('ende_kg', 'Ende bei Gewicht', 30, 300);
       if (ek) { goal.endMode = 'kfa'; goal.endBfPct = ek; } else if (eg) { goal.endMode = 'kg'; goal.endWeightKg = eg; }
     }
+    // ins aktuelle Format (Hauptziel, absolute Zielwerte)
+    goal = normalizeGoal(goal, p.weightKg);
   }
 
   // Einwilligung

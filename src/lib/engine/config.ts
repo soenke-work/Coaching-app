@@ -180,8 +180,21 @@ export const defaultConfig = {
 
   /** Ziel-Planer */
   plan: {
-    /** Planungszeitraum, wenn alle Ziele offen sind */
-    horizonWeeks: 52,
+    /** Planungszeitraum, wenn das Ziel offen ist (Muskelaufbau ohne Zahl, Halten ohne Ziel-KFA): rollierend 12 Wochen */
+    horizonWeeks: 12,
+    /**
+     * Hauptziel „Abnehmen + Muskeln aufbauen“: moderates Defizit, in dem Muskelaufbau noch möglich ist.
+     * Murphy & Koehler 2022 (Meta-Analyse): ab ca. 500 kcal Defizit/Tag wird der Muskelaufbau deutlich gebremst.
+     * Garthe 2011: Sportler mit 0,7 % KG/Woche nahmen Fett ab und Magermasse zu, mit 1,4 % nicht.
+     * Muskelaufbau dabei als Anteil des Maximums [Modell]: Einsteiger/Wiedereinsteiger am meisten (Barakat 2020, Longland 2016).
+     */
+    formen: {
+      maxDeficitKcal: 500,
+      maxRatePct: 0.7,
+      muscleFactor: { anfaenger: 0.4, fortgeschritten: 0.2, erfahren: 0.1 } as Record<Experience, number>,
+      /** Zielgewicht erreicht, KFA noch nicht: höchstens so lange Rekomposition */
+      maxRecompWeeks: 26,
+    },
     /** längster simulierter Zeitraum */
     maxWeeks: 520,
     /**

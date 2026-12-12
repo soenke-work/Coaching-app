@@ -14,6 +14,10 @@ export interface ClientProfile {
   weightKg: number;
   bodyFatPct?: number;
   bodyFatMethod?: BfMethod;
+  /** Tag, an dem der KFA im Profil zuletzt eingetragen wurde (zählt dann vor älteren Check-in-Werten) */
+  bodyFatSetAt?: string;
+  /** Ziel-Planer darf ohne KFA mit der groben BMI-Schätzung rechnen (ausdrücklich gewählt) */
+  allowBfEstimate?: boolean;
   neckCm?: number;
   waistCm?: number;
   hipCm?: number;
@@ -68,9 +72,15 @@ export interface ClientProfile {
 }
 
 export type GoalDirection = 'muskel' | 'abnehmen' | 'zunehmen';
+/** Hauptziel: abnehmen (Muskeln halten), formen (Fett runter + Muskeln rauf), aufbau, halten (Rekomposition) */
+export type MainGoal = 'abnehmen' | 'formen' | 'aufbau' | 'halten';
 
-/** Ziel: Richtungen (mehrere möglich), je optional eine Zahl (leer = offen), Zeit, Wünsche */
+/** Ziel: ein Hauptziel, optional Zielwerte, Zeit, Wünsche */
 export interface GoalSettings {
+  main?: MainGoal;
+  /** Zielgewicht (abnehmen: Ziel; formen: nicht darunter; aufbau: Zielgewicht beim Zunehmen) */
+  targetWeightKg?: number;
+  /** altes Format: Richtungen (werden beim Lesen in main übersetzt) */
   directions?: GoalDirection[];
   muscleMode?: 'offen' | 'kg';
   muscleKg?: number;

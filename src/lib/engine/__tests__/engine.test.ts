@@ -366,15 +366,27 @@ describe('Gesamtberechnung', () => {
 
 describe('Ziel-Planer: Kombi-Ziele, Wünsche, Korridore', () => {
   const fort = { sex: 'm' as const, age: 25, heightCm: 180, weightKg: 80, bodyFatPct: 13, trainingYears: 2 };
-  it('Abnehmen offen + Muskeln offen: erst Cut, dann Aufbau über 12 Monate', () => {
+  it('Abnehmen + Muskeln: endet am Ziel, kein Aufbau angehängt', () => {
     const p = planGoal({ ...fort, weightKg: 85, bodyFatPct: 18 }, { muscle: {}, loss: {} });
-    expect(p.horizon).toBe(true);
-    expect(p.totalWeeks).toBe(52);
-    expect(p.timeline[0].role).toBe('cut');
-    expect(p.timeline.some(s => s.role === 'aufbau')).toBe(true);
-    expect(p.end.muscleKg).toBeGreaterThan(2);
-    expect(p.strategies.length).toBeGreaterThan(1);
-    expect(p.headline).toMatch(/KFA nach ca\. .* Monaten erreicht/);
+    expect(p.horizon).toBe(false);
+    expect(p.end.bfPct).toBeLessThanOrEqual(12.1);
+    expect(p.timeline.some(s => s.role === 'aufbau')).toBe(false);
+    expect(p.totalWeeks).toBeLessThan(30);
+  });
+  it('Abnehmen + Muskeln mit Mindestgewicht: nie darunter, danach Rekomposition; Alternative ohne Grenze', () => {
+    const p = planGoal({ ...fort, weightKg: 72, bodyFatPct: 13 }, { main: 'formen', loss: { bfPct: 10 }, floorWeightKg: 70.5 });
+    expect(Math.min(...p.series.map(x => x.weightKg))).toBeGreaterThanOrEqual(70.4);
+    expect(p.warnings.join(' ')).toMatch(/ohne Zielgewicht-Grenze/);
+  });
+  it('Abnehmen + Muskeln: moderates Tempo (höchstens ca. 0,7 % pro Woche)', () => {
+    const p = planGoal({ ...fort, weightKg: 85, bodyFatPct: 20 }, { main: 'formen', loss: { bfPct: 12 } });
+    for (const seg of p.timeline.filter(s => s.role === 'cut')) expect(seg.ratePct).toBeGreaterThanOrEqual(-0.75);
+    expect(p.end.muscleKg).toBeGreaterThan(0);
+  });
+  it('Abnehmen: ein zusammengefasster Cut statt vieler Mini-Phasen', () => {
+    const p = planGoal({ ...fort, weightKg: 95, bodyFatPct: 28 }, { main: 'abnehmen', loss: { weightKg: 80 } });
+    expect(p.timeline.filter(s => s.role === 'cut').length).toBe(1);
+    expect(p.end.weightKg).toBeLessThanOrEqual(80.05);
   });
   const thin = { sex: 'm' as const, age: 20, heightCm: 175, weightKg: 65, bodyFatPct: 11, trainingYears: 0 };
   const big = { sex: 'm' as const, age: 35, heightCm: 182, weightKg: 120, bodyFatPct: 35, trainingYears: 0.5 };
@@ -393,14 +405,16 @@ describe('Ziel-Planer: Kombi-Ziele, Wünsche, Korridore', () => {
     expect(g.strategies.every(s => !s.name.includes('Bulk +') || s.name.startsWith('Lean'))).toBe(true);
     expect(g.wishCost).toBeTruthy();
   });
-  it('Dünner Anfänger: Bulk ist klar schneller und wird gewählt', () => {
-    expect(planGoal(thin, { muscle: { kg: 8 } }).chosen).toMatch(/^Bulk/);
+  it('Aufbau: Lean Bulk als Normalfall, Bulk nur bei Untergewicht oder Wunsch', () => {
+    expect(planGoal(thin, { muscle: { kg: 8 } }).chosen).toMatch(/^Lean Bulk/);
+    expect(planGoal(thin, { muscle: { kg: 8 }, wishes: ['tempo_vor_optik'] }).strategies.some(s => /^Bulk/.test(s.name))).toBe(true);
+    expect(planGoal({ ...thin, weightKg: 54 }, { muscle: { kg: 8 } }).strategies.some(s => /^Bulk/.test(s.name))).toBe(true);
   });
-  it('Alles offen: 12 Monate Planungszeitraum', () => {
+  it('Aufbau offen: rollierender Planungszeitraum (12 Wochen)', () => {
     const g = planGoal(thin, { muscle: {}, gain: {} });
     expect(g.horizon).toBe(true);
-    expect(g.totalWeeks).toBe(52);
-    expect(g.end.muscleKg).toBeGreaterThan(3);
+    expect(g.totalWeeks).toBe(12);
+    expect(g.end.muscleKg).toBeGreaterThan(0.5);
   });
   it('Abnehmen offen = bis athletischer KFA (12 %)', () => {
     const g = planGoal(big, { loss: {} });

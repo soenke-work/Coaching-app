@@ -27,25 +27,40 @@ describe('Plan im Alltag: Start, KFA-Schätzung, Phasenwechsel', () => {
   });
 
   it('läuft der Cut noch, ist kein Wechsel fällig', () => {
-    const f = computeAll(client({ ...goal, directions: [...goal.directions] }), [ci('2026-01-12', 84.2), ci('2026-01-19', 83.4)],
-      [phase({ planRole: 'cut', planFatFrac: 0.9 })], defaultConfig, new Date('2026-01-20'));
+    const f = computeAll(client({ main: 'abnehmen', mode: 'asap', startedAt: '2026-01-05' }), [ci('2026-01-12', 84.2), ci('2026-01-19', 83.4)],
+      [phase({ planRole: 'cut', planFatFrac: 0.9, phase: 'normaler_cut' })], defaultConfig, new Date('2026-01-20'));
     expect(f.goal).toBeDefined();
     expect(f.phaseDue).toBeUndefined();
     expect(f.planBf?.estimated).toBe(true);
   });
 
-  it('Abnehm-Ziel erreicht → nächster Schritt Aufbau fällig', () => {
-    const f = computeAll(client({ ...goal, directions: [...goal.directions] }), [ci('2026-03-09', 78.5), ci('2026-03-15', 78)],
+  it('Abnehm-Ziel erreicht → Plan endet, kein Aufbau angehängt', () => {
+    const f = computeAll(client({ main: 'formen', mode: 'asap', startedAt: '2026-01-05' }), [ci('2026-03-09', 78.5), ci('2026-03-15', 78)],
       [phase({ planRole: 'cut', planFatFrac: 0.9, phase: 'normaler_cut' })], defaultConfig, today);
-    expect(f.phaseDue?.seg?.role).toBe('aufbau');
-    expect(f.phaseDue?.reason).toMatch(/Abnehm-Ziel erreicht/);
-    // Zeitraum zählt ab Planstart: 52 − 10 Wochen
-    expect(f.goal!.totalWeeks).toBeLessThanOrEqual(43);
+    expect(f.phaseDue?.seg).toBeUndefined();
+    expect(f.phaseDue?.reason).toMatch(/Ziel erreicht/);
+  });
+
+  it('neu eingetragener Profil-KFA zählt sofort, auch bei laufender Plan-Phase', () => {
+    const c = client({ main: 'abnehmen', mode: 'asap', startedAt: '2026-01-05' });
+    c.profile = { ...c.profile, bodyFatPct: 14, bodyFatSetAt: '2026-03-10' };
+    const f = computeAll(c, [ci('2026-01-12', 84.2, 17), ci('2026-03-15', 80)], [phase({ planRole: 'cut', planFatFrac: 0.9 })], defaultConfig, today);
+    expect(f.cur.bodyFatPct).toBe(14);
+    expect(f.planBf).toEqual({ value: 14, estimated: false });
+  });
+
+  it('ohne KFA kein stiller BMI-Plan, erst nach Freigabe', () => {
+    const c = client({ main: 'abnehmen', mode: 'asap' });
+    c.profile = { ...c.profile, bodyFatPct: undefined };
+    expect(computeAll(c, [], [], defaultConfig, today)).toMatchObject({ bfMissing: true, goal: undefined });
+    c.profile.allowBfEstimate = true;
+    const f = computeAll(c, [], [], defaultConfig, today);
+    expect(f.goal?.bfEstimated).toBe(true);
   });
 
   it('laufender Mini-Cut wird bis zur Untergrenze zu Ende geführt', () => {
     // KFA gemessen 13,5 %: unter der Obergrenze 15 %, aber über der Untergrenze 11 % → Mini-Cut bleibt
-    const f = computeAll(client({ ...goal, directions: ['muskel'] }), [ci('2026-03-15', 84, 13.5)],
+    const f = computeAll(client({ main: 'aufbau', mode: 'asap', startedAt: '2026-01-05' }), [ci('2026-03-15', 84, 13.5)],
       [phase({ phase: 'normaler_cut', planRole: 'mini_cut', startDate: '2026-03-01' })], defaultConfig, today);
     expect(f.goal!.timeline[0].role).toBe('mini_cut');
     expect(f.phaseDue).toBeUndefined();

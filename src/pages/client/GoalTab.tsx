@@ -9,7 +9,8 @@ import { PhaseDueBanner, startPlanSegment } from './planStart';
 import type { GoalSettings } from '../../data/types';
 import { AmpelBadge, Button, Card, Empty, Warnings, cx, kcal, n0, n1 } from '../../ui/kit';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
-import { GoalEditor } from './GoalEditor';
+import { GoalEditor, MAIN_GOALS } from './GoalEditor';
+import { BfMissingCard } from './BfMissing';
 import type { TabProps } from './shared';
 import { StartPlanCard } from './StartPlan';
 import PhasesTab from './PhasesTab';
@@ -32,14 +33,15 @@ const signed = (v: number) => `${v > 0.04 ? '+' : v < -0.04 ? '−' : ''}${n1(Ma
 /** Kurzbeschreibung des Ziels */
 export function goalLabel(goal?: GoalSettings) {
   if (!goal) return '';
-  const g = normalizeGoal(goal);
-  const d = new Set(g.directions ?? []);
-  const parts: string[] = [];
-  if (d.has('abnehmen')) parts.push(g.lossMode === 'kg' ? `−${n1(g.lossKg)} kg` : g.lossMode === 'kfa' ? `auf ${n1(g.targetBfPct)} % KFA` : 'Abnehmen (offen)');
-  if (d.has('muskel')) parts.push(g.muscleMode === 'kg' ? `+${n1(g.muscleKg)} kg Muskeln` : 'Muskeln so viel wie möglich');
-  if (d.has('zunehmen')) parts.push(g.gainMode === 'kg' ? `+${n1(g.gainKg)} kg` : 'Zunehmen (offen)');
+  const g = normalizeGoal(goal, goal.startWeightKg);
+  const parts: string[] = [MAIN_GOALS.find(m => m.id === g.main)?.short ?? 'Ziel'];
+  const tw = g.targetWeightKg, bf = g.targetBfPct;
+  if (g.main === 'abnehmen') { if (tw) parts.push(`auf ${n1(tw)} kg`); if (bf) parts.push(`${n1(bf)} % KFA`); }
+  if (g.main === 'formen') { if (bf) parts.push(`${n1(bf)} % KFA`); if (tw) parts.push(`nicht unter ${n1(tw)} kg`); }
+  if (g.main === 'aufbau') { if (g.muscleKg) parts.push(`+${n1(g.muscleKg)} kg Muskeln`); if (tw) parts.push(`auf ${n1(tw)} kg`); }
+  if (g.main === 'halten' && bf) parts.push(`${n1(bf)} % KFA`);
   const when = g.mode === 'asap' ? 'so schnell wie möglich' : g.mode === 'datum' ? `bis ${fmtDate(g.eventDate ?? '')}${g.eventName ? ` (${g.eventName})` : ''}` : `in ${n1(g.months)} Monaten`;
-  return `${parts.join(' + ')} · ${when}`;
+  return `${parts[0]}${parts.length > 1 ? `: ${parts.slice(1).join(', ')}` : ''} · ${when}`;
 }
 
 /** Phasen-Balken (auch für die PDF) */
@@ -240,12 +242,12 @@ function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: Clie
   for (const r of ranked) if (alts.length < 3 && !seen.has(r.family)) { seen.add(r.family); alts.push(r); }
   const more = ranked.filter(r => !alts.includes(r));
   const runningPlan = !!full.activePhase?.planRole && !full.phaseDue;
-  const g = client.goal ? normalizeGoal(client.goal) : undefined;
+  const g = client.goal ? normalizeGoal(client.goal, client.goal.startWeightKg ?? full.cur.weightKg) : undefined;
   const opt = (s: StrategyResult, i: number) => (
     <OptionCard key={s.name} s={s} top={top} rank={i + 2} client={client} full={full} cfg={cfg} running={false} />
   );
   return (
-    <Card info="Startet die erste Phase des Plans mit ihren kcal und Makros. Ab dann zählen Check-ins, Wochenziele und Anpassungs-Vorschläge. Danach den Start-Fahrplan an den Klienten schicken." title="Plan starten" action={plan.overridden && <Button small variant="ghost" onClick={() => client.goal && saveClient({ ...client, goal: { ...normalizeGoal(client.goal), strategy: undefined } })}>Zur Empfehlung</Button>}>
+    <Card info="Startet die erste Phase des Plans mit ihren kcal und Makros. Ab dann zählen Check-ins, Wochenziele und Anpassungs-Vorschläge. Danach den Start-Fahrplan an den Klienten schicken." title="Plan starten" action={plan.overridden && <Button small variant="ghost" onClick={() => client.goal && saveClient({ ...client, goal: { ...normalizeGoal(client.goal, client.goal.startWeightKg ?? full.cur.weightKg), strategy: undefined } })}>Zur Empfehlung</Button>}>
       <OptionCard s={top} rank={1} client={client} full={full} cfg={cfg} running={runningPlan} />
       {runningPlan && g?.startedAt && <p className="mt-2 text-xs text-slate-500">Plan läuft seit {fmtDate(g.startedAt)}. Die Check-ins steuern kcal nach; ist der nächste Schritt fällig, erscheint hier und in der Übersicht ein Hinweis.</p>}
       {alts.length > 0 && (
@@ -269,13 +271,14 @@ export default function GoalTab(props: TabProps) {
   const { client, full, cfg } = props;
   const plan = full.goal;
   const [editing, setEditing] = useState(!client.goal);
-  const editor = <GoalEditor goal={client.goal ? normalizeGoal(client.goal) : undefined} sex={client.profile.sex} onChange={g => saveClient({ ...client, goal: g })} />;
+  const editor = <GoalEditor goal={client.goal ? normalizeGoal(client.goal, client.goal.startWeightKg ?? full.cur.weightKg) : undefined} sex={client.profile.sex} onChange={g => saveClient({ ...client, goal: g })} />;
 
   if (!plan) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
         <Card info="Was der Klient erreichen will und bis wann. Daraus plant die App den Weg: welche Phasen in welcher Reihenfolge und in welchem Tempo." title="Ziel festlegen">{editor}</Card>
-        {client.goal && <Empty>{full.goalExpired ? 'Der Zeitraum des Ziels ist abgelaufen: Ziel neu festlegen.' : 'Für diese Eingabe ist noch kein Plan möglich: Ziel oder Zeitraum ergänzen.'}</Empty>}
+        {full.bfMissing && <BfMissingCard client={client} />}
+        {client.goal && !full.bfMissing && <Empty>{full.goalExpired ? 'Der Zeitraum des Ziels ist abgelaufen: Ziel neu festlegen.' : 'Für diese Eingabe ist noch kein Plan möglich: Ziel oder Zeitraum ergänzen.'}</Empty>}
         {full.activePhase && <StartPlanCard {...props} />}
         <PhasesTab {...props} />
       </div>

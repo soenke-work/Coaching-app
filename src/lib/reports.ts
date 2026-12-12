@@ -3,7 +3,8 @@
  * Quartale zählen ab dem ersten Check-in: Quartal n = (Start + 84·(n−1), Start + 84·n].
  */
 import type { BfMethod } from './engine';
-import type { CheckInRecord, ClientRecord, GoalDirection, PhaseRecord, WorkoutRecord } from '../data/types';
+import type { CheckInRecord, ClientRecord, GoalSettings, PhaseRecord, WorkoutRecord } from '../data/types';
+import { normalizeGoal } from '../data/compute';
 import { weekWeight } from './engine';
 import { fmtSet, setScore, trainingOverview } from './training';
 import { phaseAt, type WeekEval } from './weeks';
@@ -230,7 +231,7 @@ export function quarterReport(ctx: ReportCtx, q: { n: number; from: string; to: 
   const rows = measureRows(pts, q.from, to);
   return {
     kind: 'quartal', quarter: q.n, from: q.from, to, achieved: [], highlights: [],
-    rows: ORDER[goalType(ctx.client.goal?.directions)].map(l => rows.get(l)).filter((r): r is MeasureRow => !!r),
+    rows: ORDER[goalType(ctx.client.goal)].map(l => rows.get(l)).filter((r): r is MeasureRow => !!r),
     targets: targetLines({ weeks: ctx.weeks, phases: ctx.phases, from: q.from, to: q.to, hasSteps: ctx.hasSteps, sessions: ctx.client.profile.strengthSessionsPerWeek, today }),
     phases: phaseLines(pts, ctx.phases, q.from, to, ctx.phaseLabel),
     series: seriesFor(pts, q.from, to),
@@ -249,24 +250,28 @@ const ORDER: Record<string, string[]> = {
   allgemein: ['Gewicht', 'Taille', 'Körperfett', 'Fettmasse', 'Magermasse', 'Hüfte', 'Brust', 'Arm', 'Oberschenkel'],
 };
 
-export function goalType(dirs: GoalDirection[] = []): keyof typeof ORDER {
-  if (dirs.includes('abnehmen') && dirs.includes('muskel')) return 'rekomp';
-  if (dirs.includes('abnehmen')) return 'abnehmen';
-  if (dirs.includes('zunehmen')) return 'zunehmen';
-  if (dirs.includes('muskel')) return 'muskel';
+/** Gewichtung der Messwerte nach Hauptziel */
+export function goalType(goal?: GoalSettings): keyof typeof ORDER {
+  const main = goal ? normalizeGoal(goal, goal.startWeightKg).main : undefined;
+  if (main === 'formen' || main === 'halten') return 'rekomp';
+  if (main === 'abnehmen') return 'abnehmen';
+  if (main === 'aufbau') return goal?.muscleKg || !goal?.targetWeightKg ? 'muskel' : 'zunehmen';
   return 'allgemein';
 }
 
 const n1 = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export function goalText(c: ClientRecord): string | undefined {
-  const g = c.goal;
-  if (!g?.directions?.length) return undefined;
-  const parts: string[] = [];
-  if (g.directions.includes('abnehmen')) parts.push(g.lossMode === 'kg' && g.lossKg ? `${n1(g.lossKg)} kg abnehmen` : g.lossMode === 'kfa' && g.targetBfPct ? `auf ${n1(g.targetBfPct)} % Körperfett` : 'abnehmen');
-  if (g.directions.includes('muskel')) parts.push(g.muscleMode === 'kg' && g.muscleKg ? `${n1(g.muscleKg)} kg Muskeln aufbauen` : 'Muskeln aufbauen');
-  if (g.directions.includes('zunehmen')) parts.push(g.gainMode === 'kg' && g.gainKg ? `${n1(g.gainKg)} kg zunehmen` : 'zunehmen');
-  return parts.join(' und ').replace(/^./, s => s.toUpperCase());
+  if (!c.goal) return undefined;
+  const g = normalizeGoal(c.goal, c.goal.startWeightKg ?? c.profile.weightKg);
+  const tw = g.targetWeightKg, bf = g.targetBfPct;
+  switch (g.main) {
+    case 'abnehmen': return ['Abnehmen', tw ? `auf ${n1(tw)} kg` : '', bf ? `auf ${n1(bf)} % Körperfett` : ''].filter(Boolean).join(' ').replace('kg auf', 'kg und');
+    case 'formen': return `Abnehmen und Muskeln aufbauen${bf ? ` (${n1(bf)} % Körperfett)` : ''}`;
+    case 'aufbau': return g.muscleKg ? `${n1(g.muscleKg)} kg Muskeln aufbauen` : tw ? `Zunehmen auf ${n1(tw)} kg` : 'Muskeln aufbauen';
+    case 'halten': return `Gewicht halten, Körper formen${bf ? ` (${n1(bf)} % Körperfett)` : ''}`;
+    default: return undefined;
+  }
 }
 
 export function progressReport(ctx: ReportCtx, kind: 'zwischen' | 'abschluss', withTraining: boolean): ReportContent {
@@ -278,22 +283,21 @@ export function progressReport(ctx: ReportCtx, kind: 'zwischen' | 'abschluss', w
   const rowsMap = measureRows(pts, start, to);
   // nur Werte mit Vergleich
   for (const r of rowsMap.values()) if (r.change == null) rowsMap.delete(r.label);
-  const type = goalType(ctx.client.goal?.directions);
+  const type = goalType(ctx.client.goal);
   const rows = ORDER[type].map(l => rowsMap.get(l)).filter((r): r is MeasureRow => !!r);
   const training = trainingPart(ctx.workouts, ctx.client, start, to);
   const get = (l: string) => rowsMap.get(l);
 
   // erreicht: nur Ziele, die zu 100 % geschafft sind
   const achieved: string[] = [];
-  const g = ctx.client.goal;
+  const g = ctx.client.goal ? normalizeGoal(ctx.client.goal, ctx.client.goal.startWeightKg ?? ctx.client.profile.weightKg) : undefined;
   const w = get('Gewicht'), bf = get('Körperfett'), lean = get('Magermasse');
   const startW = g?.startWeightKg != null && w ? w.now - g.startWeightKg : w?.change;
-  if (g?.directions?.includes('abnehmen')) {
-    if (g.lossMode === 'kg' && g.lossKg && startW != null && -startW >= g.lossKg) achieved.push(`${n1(-startW)} kg abgenommen (Ziel: ${n1(g.lossKg)} kg)`);
-    if (g.lossMode === 'kfa' && g.targetBfPct && bf && bf.now <= g.targetBfPct) achieved.push(`Körperfett ${n1(bf.now)} % (Ziel: ${n1(g.targetBfPct)} %)`);
-  }
-  if (g?.directions?.includes('muskel') && g.muscleMode === 'kg' && g.muscleKg && lean?.change != null && lean.change >= g.muscleKg) achieved.push(`ca. ${n1(lean.change)} kg Magermasse aufgebaut (Ziel: ${n1(g.muscleKg)} kg)`);
-  if (g?.directions?.includes('zunehmen') && g.gainMode === 'kg' && g.gainKg && startW != null && startW >= g.gainKg) achieved.push(`${n1(startW)} kg zugenommen (Ziel: ${n1(g.gainKg)} kg)`);
+  const tw = g?.targetWeightKg, tbf = g?.targetBfPct;
+  if (g?.main === 'abnehmen' && tw && w && w.now <= tw) achieved.push(`Zielgewicht ${n1(tw)} kg erreicht${startW != null && startW < 0 ? ` (${n1(-startW)} kg abgenommen)` : ''}`);
+  if (g?.main !== 'aufbau' && tbf && bf && bf.now <= tbf) achieved.push(`Körperfett ${n1(bf.now)} % (Ziel: ${n1(tbf)} %)`);
+  if (g?.main === 'aufbau' && g.muscleKg && lean?.change != null && lean.change >= g.muscleKg) achieved.push(`ca. ${n1(lean.change)} kg Magermasse aufgebaut (Ziel: ${n1(g.muscleKg)} kg)`);
+  if (g?.main === 'aufbau' && tw && w && w.now >= tw) achieved.push(`Zielgewicht ${n1(tw)} kg erreicht${startW != null && startW > 0 ? ` (${n1(startW)} kg zugenommen)` : ''}`);
 
   // Das hast du erreicht: nur Veränderungen in Richtung Ziel
   const hl: string[] = [];
