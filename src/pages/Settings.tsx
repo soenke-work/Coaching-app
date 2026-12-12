@@ -13,7 +13,7 @@ import { download } from './client/ProfileTab';
 function SyncCard() {
   const local = useLiveQuery(() => db.local.get('sync'), []);
   const s = useSyncState();
-  const [repo, setRepo] = useState('soenke-work/coaching-daten');
+  const [repo, setRepo] = useState('');
   const [token, setToken] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
@@ -59,7 +59,7 @@ function SyncCard() {
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-slate-600">Einmal pro Gerät einrichten. Auf beiden Geräten <b>dasselbe Repository und dasselbe Passwort</b> verwenden.</p>
-          <Field label="Privates Daten-Repository" info="Das private GitHub-Repository für die verschlüsselten Daten. Ohne dein Passwort ist dort nichts lesbar."><TextInput value={repo} onChange={setRepo} /></Field>
+          <Field label="Privates Daten-Repository" info="Das private GitHub-Repository für die verschlüsselten Daten. Ohne dein Passwort ist dort nichts lesbar."><TextInput value={repo} onChange={setRepo} placeholder="benutzername/repository" /></Field>
           <Field label="GitHub-Zugangsschlüssel (Token)" info="Erlaubt der App, in dein privates Daten-Repository zu schreiben. Bleibt nur auf diesem Gerät gespeichert." hint="Fine-grained Token, nur für das Daten-Repository, Recht „Contents: Read and write“. Anleitung in der README.">
             <TextInput type="password" value={token} onChange={setToken} placeholder="github_pat_…" />
           </Field>
