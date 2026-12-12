@@ -2,7 +2,7 @@
  * Baukasten für ausfüllbare PDFs (Fragebogen, Wochen-Check-in): Abschnitte aus Zeilen mit
  * Textfeldern, Auswahl, Häkchen, Hinweisen und Info-Tabellen. Erzeugt mit pdf-lib im Browser.
  */
-import { drawLogo, embedLogo, tile, C, pdfSafe, type IconKind } from './pdfKit';
+import { drawLogo, embedLogo, icon, tile, C, pdfSafe, type IconKind } from './pdfKit';
 import { PDFArray, PDFCheckBox, PDFDocument, PDFHexString, PDFName, PDFRadioGroup, PDFString, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 
 export type Opt = { value: string; label: string };
@@ -57,6 +57,8 @@ export { pdfSafe } from './pdfKit';
 
 type FormOpts = {
   coachName?: string; title: string; intro?: string; sections: Section[]; keywords: string[]; subject?: string; outro?: string; logo?: string;
+  /** Kasten mit Hinweis zum Schreibmodus der iPhone-Vorschau (nur PDFs zum Ausfüllen) */
+  modeTip?: boolean;
 };
 
 /** Anteil der Seite, ab dem eine letzte Seite als „fast leer“ gilt */
@@ -117,6 +119,19 @@ async function layoutForm(opts: FormOpts, tight: boolean, breakAt = -1): Promise
   text(opts.title, M, y - 38, 20, bold, rgb(0.07, 0.09, 0.13));
   y -= 60;
   if (opts.intro) { for (const l of wrap(pdfSafe(opts.intro), font, 9, contentW)) { text(l, M, y, 9); y -= 12; } y -= 6; }
+  if (opts.modeTip) {
+    y -= 6;
+    const dark = rgb(0.07, 0.09, 0.13);
+    page.drawRectangle({ x: M, y: y - 22, width: contentW, height: 30, color: INFO_BG });
+    const q = 'Kästchen gehen am iPhone nicht?', a = 'Unten auf', b = 'tippen, dann kannst du ankreuzen.';
+    let x = M + 10;
+    text(q, x, y - 10, 9.5, bold, dark); x += bold.widthOfTextAtSize(q, 9.5) + 5;
+    text(a, x, y - 10, 9.5, font, dark); x += font.widthOfTextAtSize(a, 9.5) + 4;
+    page.drawRectangle({ x, y: y - 17, width: 26, height: 20, color: rgb(1, 1, 1), borderColor: BRAND, borderWidth: 0.8 });
+    icon(page, 'schreibmodus', x + 5, y + 3, 16, BRAND); x += 30;
+    text(b, x, y - 10, 9.5, font, dark);
+    y -= 36;
+  }
 
   for (const sec of opts.sections) {
     breakPoint();

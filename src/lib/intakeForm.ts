@@ -116,7 +116,8 @@ export function generateIntakePdf(opts: { coachName?: string; logo?: string; onl
     title: 'Fragebogen für dein Coaching',
     subject: `Coaching-Fragebogen v${INTAKE_VERSION}`,
     keywords: [INTAKE_KEYWORD],
-    intro: opts.online ? 'Online ausgefüllt.' : 'Bitte direkt in der PDF ausfüllen und an mich zurückschicken. Felder, die du nicht weißt, einfach leer lassen. Kommazahlen gehen mit Komma oder Punkt. Kästchen lassen sich nicht antippen? Dann ist der Schreibmodus an: unten auf das Symbol mit den drei Punkten und dem Stift tippen, um ihn auszuschalten, dann kannst du ankreuzen. Falls sich die PDF in WhatsApp gar nicht ausfüllen lässt: oben rechts auf Teilen tippen, „In Dateien sichern“ wählen, die Datei in der App „Dateien“ öffnen, dort ausfüllen und mir von dort zurückschicken. Am PC geht es mit Adobe Reader.',
+    modeTip: !opts.online,
+    intro: opts.online ? 'Online ausgefüllt.' : 'Bitte direkt in der PDF ausfüllen und an mich zurückschicken. Felder, die du nicht weißt, einfach leer lassen. Kommazahlen gehen mit Komma oder Punkt. Falls sich die PDF in WhatsApp gar nicht ausfüllen lässt: oben rechts auf Teilen tippen, „In Dateien sichern“ wählen, die Datei in der App „Dateien“ öffnen, dort ausfüllen und mir von dort zurückschicken. Am PC geht es mit Adobe Reader.',
     sections: [...intakeSections(), { title: '9. Einwilligung', rows: [[{ kind: 'consent', name: 'einwilligung', text: consentText(opts.coachName) }]] }],
     outro: opts.online ? undefined : 'Danke! Bitte die ausgefüllte PDF speichern und zurückschicken.',
   });

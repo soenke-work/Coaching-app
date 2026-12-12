@@ -23,10 +23,11 @@ export const C = {
   good: rgb(0.06, 0.55, 0.35),
 };
 
-export type IconKind = 'waage' | 'kalender' | 'teller' | 'hantel' | 'massband' | 'anpassen' | 'schritte' | 'flamme' | 'tropfen' | 'mond' | 'blatt' | 'stern' | 'ziel' | 'haken' | 'trend' | 'herz' | 'pokal';
+export type IconKind = 'waage' | 'kalender' | 'teller' | 'hantel' | 'massband' | 'anpassen' | 'schritte' | 'flamme' | 'tropfen' | 'mond' | 'blatt' | 'stern' | 'ziel' | 'haken' | 'trend' | 'herz' | 'pokal' | 'schreibmodus';
 
 /** Symbole im 24er-Raster (SVG-Pfade, y nach unten). s = Strich, f = Fläche */
 export const ICONS: Record<IconKind, { s?: string[]; f?: string[] }> = {
+  schreibmodus: { s: ['M13 7H5a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-2', 'M14.5 12.5l.8-2.8 6-6a1.4 1.4 0 0 1 2 2l-6 6z'], f: ['M4.8 14a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0', 'M8.3 14a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0', 'M11.8 14a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0'] },
   waage: { s: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M8 11a4 4 0 0 1 8 0', 'M12 11l2-3'] },
   kalender: { s: ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v5', 'M16 3v5'], f: ['M15 14h3v3h-3z'] },
   teller: { s: ['M6 12a6 6 0 1 0 12 0a6 6 0 1 0 -12 0', 'M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0', 'M2 4v16', 'M22 4v16'] },
