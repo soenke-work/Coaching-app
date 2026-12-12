@@ -236,7 +236,7 @@ async function render(x: StartPlanContent, meta: Meta, compact: boolean): Promis
   // Teil 3: Anleitung Tracking (eigene Seite zum Nachschlagen)
   page = pdf.addPage([A4.w, A4.h]); y = A4.h - M;
   heading('3', 'So trackst du', 120);
-  const box = (title: string, icon: IconKind, steps: string[], prompt?: string) => {
+  const box = (title: string, icon: IconKind, steps: string[], prompt?: string, bullets = false) => {
     const st = steps.map(t => lines(t, 9.5, W - 40));
     const pr = prompt ? lines(`„${prompt}“`, 9.5, W - 28) : [];
     const h = 34 + st.reduce((a, l) => a + l.length * 12.5 + 4, 0) + (pr.length ? 12 + pr.length * 12.5 + 16 : 4);
@@ -246,7 +246,7 @@ async function render(x: StartPlanContent, meta: Meta, compact: boolean): Promis
     text(title, M + 40, y - 23, 12, bold, C.ink);
     let yy = y - 44;
     st.forEach((l, i) => {
-      text(`${i + 1}.`, M + 14, yy, 9.5, bold, C.brand);
+      text(bullets ? '•' : `${i + 1}.`, M + 14, yy, 9.5, bold, C.brand);
       l.forEach((ln, k) => text(ln, M + 30, yy - k * 12.5, 9.5, font, C.ink));
       yy -= l.length * 12.5 + 4;
     });
@@ -257,8 +257,9 @@ async function render(x: StartPlanContent, meta: Meta, compact: boolean): Promis
     }
     y -= h + 14;
   };
+  box('Das brauchst du', 'haken', x.needs, undefined, true);
   box('Essen: dein Tracking-Chat (einmal einrichten)', 'teller', x.trackChat.steps, x.trackChat.prompt);
-  if (x.trackHevy) box('Training: Hevy', 'hantel', x.trackHevy);
+  box(x.trackTraining.title, 'hantel', x.trackTraining.steps);
 
   // Fußzeile auf jeder Seite
   const pages = pdf.getPages();

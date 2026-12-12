@@ -4,7 +4,7 @@ import { fmtDate } from '../../data/compute';
 import { phaseConfig } from '../../lib/engine';
 import { checkInSchedule, addDays } from '../../lib/coaching';
 import { stepTargetAt } from '../../lib/steps';
-import { usesHevy } from '../../lib/training';
+import { DEFAULT_REPS, usesHevy } from '../../lib/training';
 import { buildStartPlan, type StartPlanInput } from '../../lib/startPlan';
 import { Card, Field, TextArea, TextInput, Toggle, kcal, n0 } from '../../ui/kit';
 import { PdfShareButton } from '../../ui/PdfShare';
@@ -52,6 +52,7 @@ export function StartPlanCard({ client, full, cfg, checkIns, workouts }: Pick<Ta
       today, first,
       steps: { first: stepTargetAt(full.steps, date, cfg), goal: full.steps.goal },
       sessions: client.profile.strengthSessionsPerWeek || undefined,
+      reps: [client.training?.repMin ?? DEFAULT_REPS[0], client.training?.repMax ?? DEFAULT_REPS[1]],
       checkInDate: date, hevy, cycle: client.profile.sex === 'f' && !!client.profile.cycleTracking, note,
     };
   }, [a, seg, nut, full, cfg, client, today, date, hevy, note]);

@@ -21,8 +21,10 @@ export interface StartPlanContent {
   howTo: { icon: IconKind; title: string; text: string }[];
   /** Anleitung Tracking-Chat (ChatGPT/Claude): Schritte und Start-Text zum Kopieren */
   trackChat: { steps: string[]; prompt: string };
-  /** Anleitung Hevy (nur wenn der Klient mit Hevy trackt) */
-  trackHevy?: string[];
+  /** Was der Klient braucht (Apps und Geräte) */
+  needs: string[];
+  /** Anleitung Training (Hevy oder Wochen-Bogen) */
+  trackTraining: { title: string; steps: string[] };
   firstCheckIn: string;
   phaseName: string;
   /** Ziele bis zum ersten Check-in (Teil 2) */
@@ -49,6 +51,8 @@ export interface StartPlanInput {
   };
   steps: { first: number; goal: number };
   sessions?: number;
+  /** Wiederholungsbereich für Arbeitssätze, Standard 6–10 */
+  reps?: [number, number];
   checkInDate: string;
   hevy: boolean;
   cycle: boolean;
@@ -108,6 +112,7 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
     { icon: 'herz', text: 'Ein Ausrutscher ist kein Problem: einfach eintragen und am nächsten Tag normal weitermachen.' },
     { icon: 'anpassen', text: 'Krank oder im Urlaub? Sag mir kurz Bescheid. Wiegen und Tracken so gut es geht weitermachen, ich passe den Plan an.' },
   ];
+  const reps = x.reps ?? [6, 10];
   const stepRamp: number[] = [];
   for (let s = x.steps.first; x.steps.first < x.steps.goal && stepRamp.length < 12; s += 1000) { stepRamp.push(Math.min(s, x.steps.goal)); if (s >= x.steps.goal) break; }
   return {
@@ -123,12 +128,25 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
       ],
       prompt: START_PROMPT,
     },
-    trackHevy: x.hevy ? [
-      'Die App Hevy installieren und ein Konto anlegen.',
-      'Jedes Training eintragen: jede Übung, jeden Satz mit Gewicht und Wiederholungen.',
-      'Aufwärmsätze darfst du eintragen, markier sie aber: auf die Satznummer tippen und „W“ wählen.',
-      'Vor jedem Check-in: Profil > Einstellungen > Daten exportieren > Workouts. Die Datei schickst du mir zusammen mit dem Wochen-Bogen.',
-    ] : undefined,
+    needs: [
+      'Smartphone mit Schrittzähler (iPhone: App Health · Android: Google Fit oder Samsung Health)',
+      'ChatGPT oder Claude für deinen Tracking-Chat',
+      ...(x.hevy ? ['Die App Hevy fürs Training'] : []),
+      'Digitale Körperwaage',
+      'Maßband für die Umfänge alle 4 Wochen',
+    ],
+    trackTraining: {
+      title: x.hevy ? 'Training: Hevy' : 'Training: Wochen-Bogen',
+      steps: [
+        ...(x.hevy ? [
+          'Die App Hevy installieren und ein Konto anlegen.',
+          'Jedes Training eintragen: jede Übung, jeden Satz mit Gewicht und Wiederholungen.',
+          'Aufwärmsätze darfst du eintragen, markier sie aber: auf die Satznummer tippen und „W“ wählen.',
+        ] : ['Jedes Training trägst du im Wochen-Bogen ein: Gewicht und Wiederholungen für jeden Satz, ohne Aufwärmsätze.']),
+        `Erste Woche: Nimm pro Übung ein Gewicht, mit dem du mindestens ${reps[0]} und höchstens ${reps[1]} saubere Wiederholungen schaffst. Geh jeden Satz nah ans Muskelversagen: Die letzte Wiederholung schaffst du gerade noch sauber, eine weitere nicht mehr. Schaffst du mehr als ${reps[1]}, nimm beim nächsten Satz mehr Gewicht. Ab dem ersten Check-in stehen deine Ziele für jeden Satz im Wochen-Bogen.`,
+        ...(x.hevy ? ['Vor jedem Check-in: Profil > Einstellungen > Daten exportieren > Workouts. Die Datei schickst du mir zusammen mit dem Wochen-Bogen.'] : []),
+      ],
+    },
     firstCheckIn: x.checkInDate, phaseName: phaseForClient(f.role, f.label).name, targets, basics, note: x.note?.trim() || undefined,
     macros: { kcal: f.kcal, proteinG: f.proteinG, fatG: f.fatG, carbsG: f.carbsG, meals: f.meals },
     stepRamp: stepRamp.length > 1 ? stepRamp : undefined,
