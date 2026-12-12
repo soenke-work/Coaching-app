@@ -2,7 +2,7 @@
  * Start-Fahrplan für den Klienten: Ablauf des Coachings + Ziele bis zum ersten Check-in.
  * Bewusst ohne Formeln, Grundumsatz/Gesamtumsatz, Erhaltungskalorien und Prognose-Kurven.
  */
-import { TRACK_PROMPT } from './trackPrompt';
+import { START_PROMPT } from './trackPrompt';
 import type { GoalPlan, PlanSegment } from './engine';
 import type { IconKind } from './pdfKit';
 
@@ -19,6 +19,10 @@ export interface StartPlanContent {
   phases: StartPlanPhase[];
   /** Ablauf-Punkte (Teil 1) */
   howTo: { icon: IconKind; title: string; text: string }[];
+  /** Anleitung Tracking-Chat (ChatGPT/Claude): Schritte und Start-Text zum Kopieren */
+  trackChat: { steps: string[]; prompt: string };
+  /** Anleitung Hevy (nur wenn der Klient mit Hevy trackt) */
+  trackHevy?: string[];
   firstCheckIn: string;
   phaseName: string;
   /** Ziele bis zum ersten Check-in (Teil 2) */
@@ -80,8 +84,8 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
   const howTo: StartPlanContent['howTo'] = [
     { icon: 'kalender', title: 'Jede Woche Check-in', text: `Dein Check-in-Tag ist der ${day}. Du bekommst von mir jede Woche einen Wochen-Bogen als PDF. Darin stehen deine Ziele, und du trägst jeden Tag kurz deine Werte ein. Am ${day} schickst du ihn mir ausgefüllt zurück.` },
     { icon: 'waage', title: 'Jeden Morgen wiegen', text: 'Nach dem Aufstehen und der Toilette, vor dem Essen und Trinken, immer mit derselben Waage. Einzelne Tage schwanken um 1–2 kg (Wasser, Salz' + (x.cycle ? ', Zyklus' : '') + '). Das ist normal: Es zählt der Wochenschnitt.' },
-    { icon: 'teller', title: 'Essen tracken mit ChatGPT oder Claude', text: `Sag der KI jeden Tag, was du gegessen und getrunken hast (am besten ein Chat pro Tag), zum Beispiel mit diesem Satz: „${TRACK_PROMPT}“ So genau wie möglich: mit Gramm, wenn du sie weißt (150 g Reis gekocht, 1 EL Olivenöl). Unterwegs reicht eine gute Beschreibung (mittelgroße Pizza Salami vom Italiener). Öl, Soßen, Snacks und Getränke nicht vergessen. Die Tagessumme (Kalorien, Protein, Fett, Kohlenhydrate) trägst du in den Wochen-Bogen ein.` },
-    { icon: 'hantel', title: 'Training', text: x.hevy ? `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Jedes Training trägst du in der App Hevy ein: jede Übung, jeden Satz mit Gewicht und Wiederholungen. Aufwärmsätze darfst du eintragen, markier sie aber als Aufwärmsatz (auf die Satznummer tippen und „W“ wählen). Vor jedem Check-in schickst du mir den Export (Hevy: Profil > Einstellungen > Daten exportieren > Workouts). So sehe ich, wo du stärker wirst, und plane die nächsten Ziele.` : `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Im Wochen-Bogen hakst du deine Trainings ab und trägst Gewichte und Wiederholungen ein.` },
+    { icon: 'teller', title: 'Essen tracken mit ChatGPT oder Claude', text: 'Jeden Tag in einem eigenen Chat, den du für das ganze Coaching behältst. Wie du ihn einrichtest, steht auf der letzten Seite unter „So trackst du“.' },
+    { icon: 'hantel', title: 'Training', text: x.hevy ? `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Jedes Training trägst du in der App Hevy ein, vor dem Check-in schickst du mir den Export. So sehe ich, wo du stärker wirst, und plane die nächsten Ziele. Wie genau, steht auf der letzten Seite.` : `${x.sessions ? `${x.sessions}× pro Woche Krafttraining. ` : ''}Im Wochen-Bogen hakst du deine Trainings ab und trägst Gewichte und Wiederholungen ein.` },
     { icon: 'massband', title: 'Alle 4 Wochen messen', text: 'Bauch, Hüfte und weitere Umfänge. Im Wochen-Bogen steht, wann es so weit ist. Die Maße zeigen Fortschritt oft früher als die Waage.' },
     { icon: 'anpassen', title: 'Ich passe an', text: 'Alle Werte sind Startwerte. Anhand deiner Check-ins passe ich Kalorien und Schritte an, du musst nichts selbst rechnen. Alle 12 Wochen bekommst du einen Bericht über deine Fortschritte.' },
   ];
@@ -100,7 +104,7 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
     ...(f.fiberG ? [{ icon: 'blatt' as const, text: `Ballaststoffe: mind. ${int(f.fiberG)} g pro Tag (Gemüse, Obst, Vollkorn, Hülsenfrüchte). Sie machen satt.` }] : []),
     ...(f.waterL ? [{ icon: 'tropfen' as const, text: f.waterL[1] - f.waterL[0] >= 0.1 ? `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag, an Trainingstagen ca. ${dec(f.waterL[1])} Liter.` : `Trinken: ca. ${dec(f.waterL[0])} Liter pro Tag.` }] : []),
     { icon: 'mond', text: 'Schlaf: möglichst 7–9 Stunden. Wenig Schlaf macht hungrig und bremst den Fortschritt.' },
-    { icon: 'kalender', text: 'Tipp: Stell dir einen täglichen Wecker, z. B. um 21 Uhr: Essen an ChatGPT oder Claude schicken und die Tagessumme in den Wochen-Bogen eintragen. Dauert 2 Minuten.' },
+    { icon: 'kalender', text: 'Tipp: Stell dir einen täglichen Wecker, z. B. um 21 Uhr: Essen und Gewicht in deinen Tracking-Chat schreiben. Dauert 2 Minuten.' },
     { icon: 'herz', text: 'Ein Ausrutscher ist kein Problem: einfach eintragen und am nächsten Tag normal weitermachen.' },
   ];
   const stepRamp: number[] = [];
@@ -108,7 +112,23 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
   return {
     clientName: x.clientName, goalText: x.goalText,
     endDate: x.plan ? addDays(x.today, Math.round(x.plan.totalWeeks * 7)) : undefined, totalWeeks: x.plan?.totalWeeks,
-    phases, howTo, firstCheckIn: x.checkInDate, phaseName: phaseForClient(f.role, f.label).name, targets, basics, note: x.note?.trim() || undefined,
+    phases, howTo, trackChat: {
+      steps: [
+        'In ChatGPT oder Claude einen neuen Chat anlegen, z. B. „Mein Tracking“. Diesen Chat nutzt du für das ganze Coaching.',
+        'Den Text unten einmal hineinkopieren und abschicken.',
+        'Jeden Tag: Datum, Morgengewicht und was du gegessen und getrunken hast. So genau wie möglich: Gramm, wenn du sie weißt (150 g Reis gekocht, 1 EL Olivenöl). Unterwegs reicht eine gute Beschreibung (mittelgroße Pizza Salami vom Italiener), im Notfall ein Foto.',
+        'Vor dem Check-in „Wochenübersicht“ schreiben (der genaue Satz steht im Wochen-Bogen) und die Werte in den Wochen-Bogen übertragen.',
+        'Hält sich die KI irgendwann nicht mehr an das Format, schick den Text einfach noch einmal.',
+      ],
+      prompt: START_PROMPT,
+    },
+    trackHevy: x.hevy ? [
+      'Die App Hevy installieren und ein Konto anlegen.',
+      'Jedes Training eintragen: jede Übung, jeden Satz mit Gewicht und Wiederholungen.',
+      'Aufwärmsätze darfst du eintragen, markier sie aber: auf die Satznummer tippen und „W“ wählen.',
+      'Vor jedem Check-in: Profil > Einstellungen > Daten exportieren > Workouts. Die Datei schickst du mir zusammen mit dem Wochen-Bogen.',
+    ] : undefined,
+    firstCheckIn: x.checkInDate, phaseName: phaseForClient(f.role, f.label).name, targets, basics, note: x.note?.trim() || undefined,
     macros: { kcal: f.kcal, proteinG: f.proteinG, fatG: f.fatG, carbsG: f.carbsG, meals: f.meals },
     stepRamp: stepRamp.length > 1 ? stepRamp : undefined,
   };

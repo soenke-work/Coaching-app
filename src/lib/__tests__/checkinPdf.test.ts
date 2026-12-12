@@ -28,7 +28,7 @@ describe('Wochen-Check-in-PDF', () => {
 
   it('ausfüllen und einlesen ergibt einen Check-in', async () => {
     const v: Record<string, string | boolean> = {
-      schlaf: '7,5', hunger: '3', energie: '4', leistung: 'besser', zyklus: 'luteal', taille: '76', notiz: 'Lief gut',
+      schlaf: '7,5', schritte_woche: '9.000', hunger: '3', energie: '4', leistung: 'besser', zyklus: 'luteal', taille: '76', notiz: 'Lief gut',
     };
     [68.6, 68.2, 68.4, 68.0, 68.1, 67.9, 68.0].forEach((w, i) => { v[`tag_gewicht_${i}`] = String(w).replace('.', ','); });
     for (let i = 0; i < 7; i++) {
@@ -36,7 +36,6 @@ describe('Wochen-Check-in-PDF', () => {
       v[`tag_protein_${i}`] = '120';
       v[`tag_fett_${i}`] = '60';
       v[`tag_kh_${i}`] = i < 5 ? '180' : '190';
-      v[`tag_schritte_${i}`] = '9000';
       if (i % 2 === 0) v[`tag_training_${i}`] = true;
     }
     const r = await parseCheckInPdf(await filled(v));
@@ -52,6 +51,15 @@ describe('Wochen-Check-in-PDF', () => {
     expect(r.draft.sleepHours).toBe(7.5);
     expect(r.draft).toMatchObject({ hunger: 3, energy: 4, performance: 'besser', cyclePhase: 'luteal', waistCm: 76, note: 'Lief gut' });
     expect(r.warnings).toEqual([]);
+  });
+
+  it('Hevy-Kunden: kein Häkchen „Training“ im Bogen, Schritte als Wochenschnitt', async () => {
+    const pdf = await PDFDocument.load(await generateCheckInPdf({ ...sheet, hevy: true }));
+    const names = pdf.getForm().getFields().map(f => f.getName());
+    expect(names.some(n => n.startsWith('tag_training_'))).toBe(false);
+    expect(names.some(n => n.startsWith('tag_schritte_'))).toBe(false);
+    expect(names).toContain('schritte_woche');
+    expect(checkInFromFields({ tag_schritte_0: '8000', tag_schritte_1: '10000' }).draft.avgSteps).toBe(9000); // alte Bögen
   });
 
   it('alte Bögen mit Häkchen „Ziel eingehalten“ lassen sich weiter einlesen', () => {

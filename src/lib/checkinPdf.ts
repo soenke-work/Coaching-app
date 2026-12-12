@@ -7,9 +7,7 @@ import type { CheckInRecord } from '../data/types';
 import { buildFormPdf, num, parseDate, readPdf, scale5, type Section } from './pdfForm';
 import { readNumber, type NumberKind } from './parseInput';
 import { parseSetText, type SetResult } from './training';
-import { TRACK_PROMPT } from './trackPrompt';
-
-export { TRACK_PROMPT };
+import { weekPrompt } from './trackPrompt';
 
 export const CHECKIN_VERSION = 1;
 export const CHECKIN_KEYWORD = `coaching-checkin-v${CHECKIN_VERSION}`;
@@ -70,7 +68,6 @@ const DAY_COLS = [
   { key: 'protein', label: 'Protein (g)', type: 'text', w: 0.9 },
   { key: 'fett', label: 'Fett (g)', type: 'text', w: 0.9 },
   { key: 'kh', label: 'Kohlenhydrate (g)', type: 'text', w: 0.9 },
-  { key: 'schritte', label: 'Schritte', type: 'text', w: 1 },
   { key: 'training', label: 'Krafttraining gemacht', type: 'check', w: 0.75 },
 ] as const;
 
@@ -107,15 +104,16 @@ export function sheetSections(x: WeekSheetInput): Section[] {
   out.push({
     title: 'Jeden Tag',
     rows: [
-      [{ kind: 'para', text: 'Gewicht morgens nach dem Toilettengang, vor dem Essen. Essen bitte jeden Tag tracken: Sag ChatGPT oder Claude, was du gegessen und getrunken hast (am besten ein Chat pro Tag), und trag hier die Zahlen aus der letzten Zeile („Tagessumme“) ein. Wie, steht weiter unten.' }],
-      [{ kind: 'table', name: 'tag', rowLabels: days.map(d => `${WD[new Date(d).getUTCDay()]} ${de(d)}`), cols: DAY_COLS.map(c => ({ ...c })) }],
-      [{ kind: 'note', text: 'Satz zum Kopieren:' }],
-      [{ kind: 'para', copy: true, text: TRACK_PROMPT }],
-      [{ kind: 'para', text: 'So genau wie möglich: mit Mengen in Gramm, wenn du sie weißt (z. B. 150 g Reis gekocht, 200 g Hähnchenbrust, 1 EL Olivenöl). Unterwegs reicht eine gute Beschreibung, z. B. „mittelgroße Pizza Salami vom Italiener“. Getränke, Soßen und Öl nicht vergessen.' }],
+      [{ kind: 'para', text: 'Gewicht morgens nach dem Toilettengang, vor dem Essen. Gewicht und Essen schreibst du jeden Tag in deinen Tracking-Chat bei ChatGPT oder Claude (der Start-Text steht in deinem Fahrplan). Vor dem Check-in überträgst du die Werte hier, wie, steht unter der Tabelle.' }],
+      [{ kind: 'table', name: 'tag', rowLabels: days.map(d => `${WD[new Date(d).getUTCDay()]} ${de(d)}`), cols: DAY_COLS.filter(c => !(x.hevy && c.key === 'training')).map(c => ({ ...c })) }],
+      [{ kind: 'note', text: 'Vor dem Check-in diesen Satz in deinen Tracking-Chat kopieren und die Werte oben eintragen:' }],
+      [{ kind: 'para', copy: true, text: weekPrompt(de(days[0]), de(days[6])) }],
+      [{ kind: 'para', text: 'Im Chat so genau wie möglich: mit Mengen in Gramm, wenn du sie weißt (z. B. 150 g Reis gekocht, 200 g Hähnchenbrust, 1 EL Olivenöl). Unterwegs reicht eine gute Beschreibung, z. B. „mittelgroße Pizza Salami vom Italiener“, im Notfall ein Foto mit kurzer Beschreibung. Getränke, Soßen und Öl nicht vergessen. Start-Text nicht mehr da? Steht in deinem Fahrplan, oder frag mich.' }],
     ],
   });
   const week: Section['rows'] = [
     [{ kind: 'text', name: 'datum', label: 'Check-in am (TT.MM.JJJJ)', w: 2, value: deFull(x.checkInDate) }, { kind: 'text', name: 'schlaf', label: 'Schlaf pro Nacht (Ø)', unit: 'Std.', w: 2 }],
+    [{ kind: 'text', name: 'schritte_woche', label: 'Ø Schritte pro Tag diese Woche (iPhone: App Health, Schritte, Ansicht W)', w: 4 }],
     [{ kind: 'radio', name: 'hunger', label: 'Hunger (1 = kaum, 5 = ständig)', options: scale5 }],
     [{ kind: 'radio', name: 'energie', label: 'Energie (1 = sehr müde, 5 = top)', options: scale5 }],
     [{ kind: 'radio', name: 'leistung', label: 'Training im Vergleich zur Vorwoche', options: [{ value: 'besser', label: 'Stärker' }, { value: 'gleich', label: 'Gleich' }, { value: 'schlechter', label: 'Schwächer' }] }],
@@ -250,7 +248,9 @@ export function checkInFromFields(v: Record<string, string>, keywords = ''): Che
   if (!targetKcal && Object.keys(v).some(k => /^tag_(kcalok|proteinok)_/.test(k))) warnings.push('Häkchen bei Kalorien/Protein ohne Ziel im Bogen: nicht verrechnet.');
   if (fats.length) draft.avgFatG = Math.round(avg(fats));
   if (carbs.length) draft.avgCarbsG = Math.round(avg(carbs));
-  if (steps.length) draft.avgSteps = Math.round(avg(steps));
+  const weekSteps = val('schritte_woche', 'Ø Schritte', 0, 100000, 'schritte');
+  if (weekSteps != null) draft.avgSteps = Math.round(weekSteps);
+  else if (steps.length) draft.avgSteps = Math.round(avg(steps));
   // Hevy-Klient ohne Häkchen: Trainings kommen aus dem Hevy-Export, nicht als 0 zählen
   if (dayInfo && !(sessions === 0 && kw('hevy'))) draft.trainingSessions = sessions;
   if (weights.length && weights.length < 4) warnings.push(`Nur ${weights.length} Gewichtswert${weights.length > 1 ? 'e' : ''}: der Wochenschnitt ist unsicher.`);
