@@ -127,7 +127,7 @@ export function sheetSections(x: WeekSheetInput): Section[] {
   out.push({ title: 'Diese Woche', rows: week });
   if (x.training?.some(d => d.exercises.length)) {
     const rows: Section['rows'] = [[{ kind: 'para', text: x.hevy
-      ? 'Deine Ziele für jeden Satz einzeln (kg x Wiederholungen). Du trackst mit Hevy: Aufwärmsätze dort als Aufwärmsatz markieren (Satznummer antippen, „W“ wählen). Schick mir vor dem Check-in deinen Hevy-Export (Profil > Einstellungen > Daten exportieren), eintragen musst du hier nichts.'
+      ? 'Deine Ziele für jeden Satz einzeln (kg x Wiederholungen). Du trackst mit Hevy: Aufwärmsätze dort als Aufwärmsatz markieren (Satznummer antippen, „Aufwärmsatz“ wählen). Schick mir vor dem Check-in deinen Hevy-Export (Profil > Einstellungen > Daten exportieren), eintragen musst du hier nichts.'
       : 'Ziel für jeden Satz einzeln. Trag ein, was du geschafft hast, z. B. „32,5 x 7“ (kg x Wiederholungen); ohne Gewicht nur die Wiederholungen. Nur Arbeitssätze, kein Aufwärmen.' }]];
     let start = 0;
     for (const d of x.training) {
