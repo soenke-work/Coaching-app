@@ -131,7 +131,7 @@ export function buildStartPlan(x: StartPlanInput): StartPlanContent {
     needs: [
       'Smartphone mit Schrittzähler (iPhone: App Health · Android: Google Fit oder Samsung Health)',
       'ChatGPT oder Claude für deinen Tracking-Chat',
-      ...(x.hevy ? ['Die App Hevy fürs Training'] : []),
+      ...(x.hevy ? ['Die App Hevy fürs Training (die kostenlose Version reicht)'] : []),
       'Digitale Körperwaage',
       'Maßband für die Umfänge alle 4 Wochen',
     ],
