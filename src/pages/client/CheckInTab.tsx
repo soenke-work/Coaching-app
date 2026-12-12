@@ -126,6 +126,10 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
   const days = useMemo(() => trainingOverview(workouts, client.training).filter(d => d.active), [workouts, client.training]);
   const [withTraining, setWithTraining] = useState(days.length > 0);
   const hevy = usesHevy(client.profile, workouts);
+  const setHevy = async (v: boolean) => {
+    const fresh = await db.clients.get(client.id);
+    if (fresh) await saveClient({ ...fresh, profile: { ...fresh.profile, trainingTracking: v ? 'hevy' : 'bogen' } });
+  };
   const p = full.activePhase;
   const steps = stepTargetAt(full.steps, date, cfg);
   const sessions = client.profile.strengthSessionsPerWeek;
@@ -165,14 +169,15 @@ function SendSheet({ client, full, cfg, checkIns, workouts, schedule, onClose }:
         <div className="rounded-xl bg-slate-50 px-3 py-1">
           <Toggle checked={measure} onChange={setMeasure} label={`Messwoche: Umfänge & Körperfett abfragen${lastMeasure ? ` (zuletzt ${fmtDate(lastMeasure)})` : ''}`} />
           {days.length > 0 && <Toggle checked={withTraining} onChange={setWithTraining} label={`Trainingsziele mitschicken (${days.map(d => d.day).join(', ')})`} />}
+          <Toggle checked={hevy} onChange={v => void setHevy(v)} label={hevy ? 'Training wird in Hevy getrackt' : 'Ohne Hevy: Sätze werden im Bogen eingetragen'} />
         </div>
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
           <Field label="Nächster Check-in am" info="Bis zu diesem Tag gelten die Ziele im Bogen. Das Datum steht oben in der PDF."><TextInput type="date" value={date} onChange={setDate} /></Field>
           <Field label="Notiz für den Klienten (optional)" info="Steht in der PDF unter „Von mir für dich“."><TextArea value={note} onChange={setNote} placeholder="z. B. Fokus diese Woche: Protein zum Frühstück" /></Field>
         </div>
         <div className="flex flex-wrap items-start justify-end gap-2">
-          {settings?.formUrl && <LinkShareButton key={JSON.stringify(['l', date, note, measure, withTraining])} disabled={!date} base={settings.formUrl} input={input} onShared={onShared} />}
-          <PdfShareButton key={JSON.stringify([date, note, measure, withTraining])} disabled={!date} label="📄 PDF erstellen" make={make} onShared={onShared} />
+          {settings?.formUrl && <LinkShareButton key={JSON.stringify(['l', date, note, measure, withTraining, hevy])} disabled={!date} base={settings.formUrl} input={input} onShared={onShared} />}
+          <PdfShareButton key={JSON.stringify([date, note, measure, withTraining, hevy])} disabled={!date} label="📄 PDF erstellen" make={make} onShared={onShared} />
         </div>
         {!settings?.formUrl && <p className="text-right text-xs text-slate-500">Tipp: Mit einer Formular-Adresse in den Einstellungen kannst du statt der PDF einen Link schicken, der sich am Handy leichter ausfüllen lässt.</p>}
       </div>

@@ -131,9 +131,9 @@ export function parseSetText(s: string): SetResult | undefined {
 }
 
 /** Trackt der Klient sein Training mit Hevy? Profil-Einstellung, sonst an den letzten eingelesenen Trainings erkannt */
-export function usesHevy(profile: { trainingTracking?: 'hevy' | 'bogen' }, workouts: { source: string }[]): boolean {
-  if (profile.trainingTracking) return profile.trainingTracking === 'hevy';
-  return workouts.slice(-10).some(w => w.source === 'hevy');
+/** Standard: alle tracken mit Hevy; nur wenn beim Klienten ausdrücklich ausgeschaltet, Sätze im Wochen-Bogen */
+export function usesHevy(profile: { trainingTracking?: 'hevy' | 'bogen' }, _workouts?: { source: string }[]): boolean {
+  return profile.trainingTracking !== 'bogen';
 }
 
 /** Krafttrainings in der Woche bis zum Check-in (7 Tage, Check-in-Tag eingeschlossen) */

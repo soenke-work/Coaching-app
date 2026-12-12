@@ -7,6 +7,9 @@ import type { CheckInRecord } from '../data/types';
 import { buildFormPdf, num, parseDate, readPdf, scale5, type Section } from './pdfForm';
 import { readNumber, type NumberKind } from './parseInput';
 import { parseSetText, type SetResult } from './training';
+import { TRACK_PROMPT } from './trackPrompt';
+
+export { TRACK_PROMPT };
 
 export const CHECKIN_VERSION = 1;
 export const CHECKIN_KEYWORD = `coaching-checkin-v${CHECKIN_VERSION}`;
@@ -56,9 +59,6 @@ const deFull = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.sl
 const n = (v: number, d = 0) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const r10 = (v: number) => Math.round(v / 10) * 10;
 const signed = (v: number, d: number) => `${v > 0 ? '+' : v < 0 ? '-' : '±'}${n(Math.abs(v), d)}`;
-
-/** Satz für ChatGPT/Claude zum Tracken */
-export const TRACK_PROMPT = 'Rechne mir bitte Kalorien, Protein, Fett und Kohlenhydrate für alles aus, was ich heute gegessen und getrunken habe, und gib mir am Ende die Tagessumme. Ich hatte: …';
 
 export function weekDays(checkInDate: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(checkInDate, i - 6));

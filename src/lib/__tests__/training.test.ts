@@ -120,6 +120,7 @@ describe('Hevy im Check-in', () => {
     expect(usesHevy({}, [{ source: 'hevy' }])).toBe(true);
     expect(usesHevy({ trainingTracking: 'bogen' }, [{ source: 'hevy' }])).toBe(false);
     expect(usesHevy({ trainingTracking: 'hevy' }, [])).toBe(true);
+    expect(usesHevy({}, [])).toBe(true); // Standard: Hevy, außer ausdrücklich ausgeschaltet
   });
   it('Trainings der Woche zählen', () => {
     const w = (start: string) => ({ start });
