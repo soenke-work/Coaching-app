@@ -73,11 +73,20 @@ export interface ClientProfile {
 
 export type GoalDirection = 'muskel' | 'abnehmen' | 'zunehmen';
 /** Hauptziel: abnehmen (Muskeln halten), formen (Fett runter + Muskeln rauf), aufbau, halten (Rekomposition) */
-export type MainGoal = 'abnehmen' | 'formen' | 'aufbau' | 'halten';
+export type MainGoal = 'abnehmen' | 'formen' | 'aufbau' | 'halten' | 'aussehen';
+/** Häkchen des Kunden (mehrere möglich); daraus folgt das Hauptziel */
+export type GoalWant = 'abnehmen' | 'muskeln' | 'halten' | 'aussehen';
+export type GoalLook = 'schlanker' | 'flach' | 'bauchmuskeln';
 
 /** Ziel: ein Hauptziel, optional Zielwerte, Zeit, Wünsche */
 export interface GoalSettings {
+  /** Häkchen (mehrere möglich); main wird daraus abgeleitet */
+  wants?: GoalWant[];
   main?: MainGoal;
+  /** Zielfigur in Alltagssprache (statt Ziel-KFA) */
+  look?: GoalLook;
+  /** Was danach? (Ausblick, nur für den Coach) */
+  nextNote?: string;
   /** Zielgewicht (abnehmen: Ziel; formen: nicht darunter; aufbau: Zielgewicht beim Zunehmen) */
   targetWeightKg?: number;
   /** altes Format: Richtungen (werden beim Lesen in main übersetzt) */
@@ -105,6 +114,9 @@ export interface GoalSettings {
   /** Stand beim Planstart: Ziele in kg zählen ab hier */
   startWeightKg?: number;
   startBfPct?: number;
+  /** Plan beim Start (für Soll/Ist): [Woche, Gewicht] und Dauer; nur bei Ziel mit Zielwert */
+  startSeries?: [number, number][];
+  startTotalWeeks?: number;
   /** altes Format (vor Kombi-Zielen) */
   type?: 'muskel' | 'gewicht_zu' | 'gewicht_ab' | 'kfa';
   amountKg?: number;

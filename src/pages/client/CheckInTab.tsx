@@ -4,7 +4,7 @@ import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, 
 import { db, deleteCheckIn, newId, saveCheckIn, saveClient, savePhase, saveWorkouts, todayIso } from '../../data/db';
 import { addDays, checkInSchedule, checkInSignals, type Schedule } from '../../lib/coaching';
 import { fmtTarget, trainingOverview, usesHevy } from '../../lib/training';
-import { fmtDate } from '../../data/compute';
+import { fmtDate, type FullResult } from '../../data/compute';
 import type { CheckInRecord, WorkoutRecord } from '../../data/types';
 import { adherenceNote, daysBetween, phaseConfig, weekWeight, type TargetStatus, type WeeklyTarget } from '../../lib/engine';
 import { Button, Card, Empty, Field, NumInput, Segmented, Select, TextArea, TextInput, Toggle, Why, cx, kcal, n0, n1 } from '../../ui/kit';
@@ -411,6 +411,8 @@ export default function CheckInTab({ client, checkIns, phases, workouts, full, c
       {reporting && <ReportCard client={client} checkIns={checkIns} phases={phases} workouts={workouts} full={full} cfg={cfg} onClose={() => setReporting(false)} />}
       {sending && <SendSheet client={client} full={full} cfg={cfg} checkIns={checkIns} workouts={workouts} schedule={schedule} onClose={() => setSending(false)} />}
 
+      {full.track && <PlanTrackLine t={full.track} />}
+
       {suggestion && !dismissed && activePhase && (
         <Card id="vorschlag" className={cx('scroll-mt-4', suggestion.kcalChange !== 0 ? 'ring-2 ring-amber-400' : '')}>
           <div className="text-base font-semibold">{suggestion.kcalChange !== 0 ? '💡 Anpassung empfohlen' : suggestion.deferred ? '⏸ Noch abwarten (Zyklus)' : '✅ Im Plan'}</div>
@@ -628,5 +630,19 @@ function StepGuide({ hevy, done, hasSuggestion, onPdf, onHevy, onAdjust, onSend 
         ))}
       </ol>
     </Card>
+  );
+}
+
+/** Soll/Ist gegenüber dem Plan beim Start: summiert sich über die Wochen, Woche für Woche schwer zu sehen */
+function PlanTrackLine({ t }: { t: NonNullable<FullResult['track']> }) {
+  const w = t.weeksAhead;
+  const status = Math.abs(w) < 1 ? 'im Plan' : w > 0 ? `ca. ${n1(w)} Wochen voraus` : `ca. ${n1(-w)} Wochen hinter Plan`;
+  const tone = Math.abs(w) < 1 ? 'bg-emerald-50 ring-emerald-200 text-emerald-900' : w > 0 ? 'bg-emerald-50 ring-emerald-200 text-emerald-900' : 'bg-amber-50 ring-amber-200 text-amber-900';
+  const shift = t.expectedEnd && t.expectedEnd !== t.plannedEnd ? ` Ziel voraussichtlich am ${fmtDate(t.expectedEnd)} (geplant beim Start: ${fmtDate(t.plannedEnd)}).` : ` Geplantes Ziel: ${fmtDate(t.plannedEnd)}.`;
+  return (
+    <div className={cx('rounded-2xl px-4 py-3 text-sm ring-1', tone)}>
+      <b>Soll/Ist:</b> Laut Plan heute {n1(t.sollKg)} kg · Ist {n1(t.istKg)} kg → {status}.{shift}
+      <span className="block text-xs opacity-75">Nur für dich. Der Kunde sieht im Bericht weiterhin nur das Positive.</span>
+    </div>
   );
 }

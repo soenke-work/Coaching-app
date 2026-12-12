@@ -2,12 +2,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db, todayIso } from '../data/db';
-import { computeAll, fmtDate } from '../data/compute';
-import { phaseConfig, daysBetween } from '../lib/engine';
+import { computeAll, fmtDate, normalizeGoal, type FullResult } from '../data/compute';
+import { phaseConfig, daysBetween, weekWeight } from '../lib/engine';
 import { checkInSchedule, checkInSignals, deleteFrom, INACTIVE_DAYS, type Schedule, type Signal } from '../lib/coaching';
 import { trainingOverview } from '../lib/training';
 import { quarterDue } from '../lib/reports';
-import type { ClientRecord, PhaseRecord } from '../data/types';
+import type { CheckInRecord, ClientRecord, PhaseRecord } from '../data/types';
 import { Button, Card, Empty, TextInput, cx } from '../ui/kit';
 import { useConfig, useSettings } from '../ui/hooks';
 import { IntakeButtons } from '../ui/IntakeButtons';
@@ -15,7 +15,7 @@ import { IntakeButtons } from '../ui/IntakeButtons';
 interface Todo { level: 0 | 1 | 2; icon: string; text: string; to: string }
 interface RowData {
   c: ClientRecord; lastDate?: string; phase?: PhaseRecord; schedule: Schedule; signals: Signal[];
-  adjust?: number; due?: string; reportDue?: boolean; stuck: number; hevyStale?: number; delFrom?: string; inactiveDays?: number;
+  adjust?: number; due?: string; reportDue?: boolean; risk?: string; stuck: number; hevyStale?: number; delFrom?: string; inactiveDays?: number;
 }
 
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -30,6 +30,7 @@ function todos(r: RowData, today: string): Todo[] {
   if (s.status === 'ueberfaellig') out.push({ level: 0, icon: '⏰', text: `Check-in überfällig seit ${s.overdueDays} Tag${s.overdueDays > 1 ? 'en' : ''}`, to: `${base}/checkins` });
   else if (s.status === 'heute') out.push({ level: 1, icon: '📅', text: 'Check-in heute', to: `${base}/checkins` });
   else if (s.status === 'bald') out.push({ level: 2, icon: '📅', text: `Check-in ${s.nextDue === today ? 'heute' : 'morgen'}`, to: `${base}/checkins` });
+  if (r.risk) out.push({ level: 0, icon: '🚨', text: `Abbruchgefahr: ${r.risk}. Am besten kurz melden.`, to: `${base}/checkins` });
   for (const x of r.signals) out.push({ level: x.level === 'achtung' ? 0 : 1, icon: '⚠️', text: x.title, to: `${base}/checkins` });
   if (r.due) out.push({ level: 1, icon: '➡️', text: r.due === 'Ziel erreicht' ? 'Ziel erreicht: nächsten Schritt besprechen' : `Phasenwechsel fällig: ${r.due}`, to: `${base}/ziel` });
   if (r.adjust != null) out.push({ level: 1, icon: '⚡', text: `Anpassung empfohlen: ${r.adjust > 0 ? '+' : ''}${r.adjust} kcal`, to: `${base}/checkins` });
@@ -40,6 +41,27 @@ function todos(r: RowData, today: string): Todo[] {
   if (!r.c.consentDate) out.push({ level: 0, icon: '🔒', text: 'Einwilligung fehlt', to: `/klient/${r.c.id}/bearbeiten` });
   if (r.inactiveDays != null) out.push({ level: 2, icon: '💤', text: `Seit ${r.inactiveDays} Tagen kein Check-in: Coaching beendet?`, to: `${base}/profil` });
   return out;
+}
+
+/**
+ * Frühwarnung: Die meisten brechen in den ersten Wochen ab, vor allem bei wenig sichtbarem Fortschritt [Studie].
+ * In den ersten 12 Wochen: Check-in verpasst, 2 Wochen ohne Fortschritt Richtung Ziel oder deutlich hinter Plan.
+ */
+function dropoutRisk(c: ClientRecord, cis: CheckInRecord[], track: FullResult['track'], s: Schedule, today: string, planned?: string): string | undefined {
+  const start = c.goal?.startedAt ?? cis[0]?.date;
+  if (!start || c.endedAt || daysBetween(start, today) > 84) return undefined;
+  const why: string[] = [];
+  if (s.status === 'ueberfaellig') why.push('Check-in verpasst');
+  const ws = cis.map(x => weekWeight(x)).filter((w): w is number => w != null).slice(-3);
+  const main = planned ?? (c.goal ? normalizeGoal(c.goal).main : undefined);
+  if (ws.length === 3 && main) {
+    const d1 = ws[1] - ws[0], d2 = ws[2] - ws[1];
+    const down = main === 'abnehmen' || main === 'formen';
+    if (down && d1 > -0.1 && d2 > -0.1) why.push('2 Wochen ohne Abnahme');
+    if (main === 'aufbau' && d1 < 0.05 && d2 < 0.05) why.push('2 Wochen ohne Zunahme');
+  }
+  if (track && track.weeksAhead <= -2) why.push(`ca. ${Math.round(-track.weeksAhead)} Wochen hinter Plan`);
+  return why.length ? why.join(', ') : undefined;
 }
 
 export default function ClientList() {
@@ -61,6 +83,7 @@ export default function ClientList() {
         const s = full.suggestion;
         if (s && s.kcalChange !== 0) row.adjust = s.kcalChange;
         if (full.phaseDue) row.due = full.phaseDue.seg ? full.phaseDue.seg.label : 'Ziel erreicht';
+        row.risk = dropoutRisk(c, cis, full.track, row.schedule, today, full.goal?.main);
         row.signals = checkInSignals({ checkIns: cis, phases: allPhases, sex: c.profile.sex, cycleTracking: c.profile.cycleTracking, ffmKg: full.result.ffm?.value, exerciseKcalPerDay: full.result.tdeeDetail.exerciseKcalPerDay, today });
       } catch { /* unvollständiges Profil */ }
       if (ws.length) {

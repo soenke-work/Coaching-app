@@ -1,18 +1,27 @@
 import type { ReactNode } from 'react';
-import type { GoalSettings, MainGoal } from '../../data/types';
-import { WISHES, defaultConfig, type Wish } from '../../lib/engine';
+import type { GoalLook, GoalSettings, GoalWant, MainGoal } from '../../data/types';
+import { MAIN_LABEL, mainFromWants } from '../../data/compute';
+import { LOOKS, defaultConfig } from '../../lib/engine';
 import { Button, Field, NumInput, Segmented, TextInput, cx } from '../../ui/kit';
 
-export const MAIN_GOALS: { id: MainGoal; label: string; short: string; text: string }[] = [
-  { id: 'abnehmen', label: '🔥 Abnehmen', short: 'Abnehmen',
-    text: 'Fett verlieren, so schnell es muskelschonend geht. Muskeln werden gehalten, bei viel Körperfett oder als Einsteiger oft sogar etwas aufgebaut.' },
-  { id: 'formen', label: '🔥💪 Abnehmen + Muskeln aufbauen', short: 'Abnehmen + Muskeln',
-    text: 'Definierter werden: moderates Defizit, damit nebenbei Muskeln wachsen. Ist ein Mindestgewicht erreicht, geht es mit Rekomposition weiter.' },
-  { id: 'aufbau', label: '💪 Muskeln aufbauen', short: 'Muskelaufbau',
-    text: 'Lean Bulk mit kleinem Überschuss; ein Bulk nur bei Untergewicht oder auf Wunsch. Wird der KFA zu hoch, plant die App kurze Mini-Cuts ein.' },
-  { id: 'halten', label: '⚖️ Halten / Rekomposition', short: 'Halten / Rekomposition',
-    text: 'Gewicht etwa halten und Fett gegen Muskeln tauschen. Langsam, aber ohne echte Diät.' },
+/** Häkchen in Alltagssprache; mehrere möglich, die Priorität setzt die App */
+export const WANTS: { id: GoalWant; label: string }[] = [
+  { id: 'aussehen', label: '✨ Einfach besser aussehen' },
+  { id: 'abnehmen', label: '🔥 Abnehmen' },
+  { id: 'muskeln', label: '💪 Muskeln aufbauen' },
+  { id: 'halten', label: '⚖️ Gewicht halten' },
 ];
+
+/** Was die App daraus macht (kurz erklärt) */
+export const MAIN_TEXT: Record<MainGoal, string> = {
+  aussehen: 'Die App wählt nach dem KFA: bei viel Körperfett erst abnehmen, dann Abnehmen + Muskeln, wer schlank ist, baut Muskeln auf. Der nächste Schritt wird vorgeschlagen, sobald er fällig ist.',
+  abnehmen: 'Fett verlieren, so schnell es muskelschonend geht. Muskeln werden gehalten. Der Plan endet am Ziel.',
+  formen: 'Moderates Defizit, damit nebenbei Muskeln wachsen; ggf. danach Rekomposition. Der Plan endet am Ziel.',
+  aufbau: 'Lean Bulk mit kleinem Überschuss (Bulk nur bei Untergewicht). Bei hohem KFA ohne Cut vorneweg.',
+  halten: 'Gewicht etwa halten, Fett gegen Muskeln tauschen (Rekomposition).',
+};
+
+export const MAIN_SHORT = MAIN_LABEL;
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
@@ -34,121 +43,99 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-const wishesFor = (main?: MainGoal) => WISHES.filter(w => (w.for === 'aufbau' && main === 'aufbau') || (w.for === 'abnehmen' && (main === 'abnehmen' || main === 'formen')));
+/** Ziel-Figur in Alltagssprache oder KFA-Zahl (für Kunden mit Ahnung) */
+function LookField({ g, up, sex }: { g: GoalSettings; up: (p: Partial<GoalSettings>) => void; sex: 'm' | 'f' }) {
+  const l = defaultConfig.plan.look;
+  const hint: Record<GoalLook, string> = { schlanker: `ca. ${l.schlankerPts} %-Punkte weniger KFA`, flach: `ca. ${l.flach[sex]} % KFA`, bauchmuskeln: `ca. ${l.bauchmuskeln[sex]} % KFA` };
+  return (
+    <Field label="Zielfigur" info="In Alltagssprache; die App übersetzt das in einen Ziel-KFA [Praxis]. Wer seinen Ziel-KFA kennt, trägt ihn direkt ein (die Zahl zählt dann)." group>
+      <div className="flex flex-wrap gap-2">
+        {LOOKS.map(o => <Chip key={o.id} on={g.look === o.id && !g.targetBfPct} onClick={() => up({ look: g.look === o.id ? undefined : o.id, targetBfPct: undefined })}>{o.label}</Chip>)}
+      </div>
+      {g.look && !g.targetBfPct && <p className="mt-1 text-xs text-slate-500">{hint[g.look]}</p>}
+      <div className="mt-2 max-w-48"><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v, look: v ? undefined : g.look })} unit="% KFA" placeholder="oder Zahl" /></div>
+    </Field>
+  );
+}
 
-/** Ziel in Schritten: Hauptziel → Zielwerte (optional) → Zeit → Wünsche. Die Reihenfolge der Phasen wählt die App. */
+/** Ziel in Schritten: Häkchen → Zielwerte (optional) → Zeit → Was danach. Die Reihenfolge der Phasen wählt die App. */
 export function GoalEditor({ goal, onChange, sex }: { goal?: GoalSettings; onChange: (g?: GoalSettings) => void; sex?: 'm' | 'f' }) {
   const g: GoalSettings = goal ?? { mode: 'asap' };
-  const main = g.main;
-  const up = (patch: Partial<GoalSettings>) => {
-    const n: GoalSettings = { ...g, ...patch, directions: undefined, strategy: undefined, startedAt: undefined, startWeightKg: undefined, startBfPct: undefined };
-    onChange(n.main ? n : undefined);
-  };
-  const pickMain = (m: MainGoal) => {
-    if (m === main) return;
-    const allowed = new Set(wishesFor(m).map(w => w.id));
-    up({
-      main: m,
-      // Zielgewicht bedeutet je Hauptziel etwas anderes → zurücksetzen
-      targetWeightKg: undefined,
-      targetBfPct: m === 'aufbau' ? undefined : g.targetBfPct,
-      muscleKg: m === 'aufbau' ? g.muscleKg : undefined,
-      endMode: m === 'aufbau' ? g.endMode : undefined, endBfPct: m === 'aufbau' ? g.endBfPct : undefined, endWeightKg: m === 'aufbau' ? g.endWeightKg : undefined,
-      wishes: (g.wishes ?? []).filter(w => allowed.has(w)),
-    });
-  };
-  const wishes = new Set(g.wishes ?? []);
-  const toggleWish = (w: Wish) => {
-    const s = new Set(wishes);
-    if (s.has(w)) s.delete(w);
-    else {
-      s.add(w);
-      WISHES.find(x => x.id === w)?.excludes?.forEach(e => s.delete(e));
-    }
-    up({ wishes: [...s] });
-  };
+  const wants = new Set(g.wants ?? []);
+  const main = g.wants?.length ? mainFromWants(g.wants) : undefined;
   const sx = sex ?? 'm';
-  const athletic = defaultConfig.plan.athleticBf[sx];
-  const open = main === 'halten' ? !g.targetBfPct : main === 'aufbau' ? !g.muscleKg && !g.targetWeightKg : false;
-  const showWishes = wishesFor(main);
+  const up = (patch: Partial<GoalSettings>) => {
+    const n: GoalSettings = { ...g, ...patch, directions: undefined, wishes: undefined, strategy: undefined, startedAt: undefined, startWeightKg: undefined, startBfPct: undefined, startSeries: undefined, startTotalWeeks: undefined };
+    if (n.wants?.length) n.main = mainFromWants(n.wants);
+    onChange(n.wants?.length ? n : undefined);
+  };
+  const toggle = (w: GoalWant) => {
+    const s = new Set(wants);
+    if (s.has(w)) s.delete(w); else s.add(w);
+    const list = WANTS.map(x => x.id).filter(x => s.has(x));
+    const nextMain = list.length ? mainFromWants(list) : undefined;
+    // Zielgewicht bedeutet je Hauptziel etwas anderes → beim Wechsel zurücksetzen
+    const reset = nextMain !== main ? { targetWeightKg: undefined } : {};
+    up({ wants: list, ...reset, ...(nextMain !== 'aufbau' ? { muscleKg: undefined, endMode: undefined, endBfPct: undefined, endWeightKg: undefined } : {}) });
+  };
+  const open = main === 'aufbau' ? !g.muscleKg && !g.targetWeightKg : main === 'aussehen' || main === 'halten' ? !g.targetBfPct && !g.look : false;
   const horizon = defaultConfig.plan.horizonWeeks;
   let n = 1;
 
   return (
     <div className="space-y-6">
-      <Step n={n++} title="Hauptziel">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {MAIN_GOALS.map(m => (
-            <button key={m.id} type="button" aria-pressed={main === m.id} onClick={() => pickMain(m.id)}
-              className={cx('rounded-xl p-3 text-left ring-1 transition', main === m.id ? 'bg-brand-50 ring-2 ring-brand-600' : 'bg-card ring-slate-300 hover:bg-slate-50')}>
-              <div className="text-sm font-semibold text-slate-800">{main === m.id ? '✓ ' : ''}{m.label}</div>
-              <div className="mt-1 text-xs text-slate-500">{m.text}</div>
-            </button>
-          ))}
+      <Step n={n++} title="Was will der Kunde? (mehrere möglich)">
+        <div className="flex flex-wrap gap-2">
+          {WANTS.map(w => <Chip key={w.id} on={wants.has(w.id)} onClick={() => toggle(w.id)}>{w.label}</Chip>)}
         </div>
-        {main && <p className="text-xs text-slate-500">Die Reihenfolge der Phasen (Cut, Rekomposition, Lean Bulk, Mini-Cut) wählt die App selbst: der schnellste Weg, bei dem möglichst viel Muskulatur erhalten bzw. aufgebaut wird.</p>}
+        {main && (
+          <div className="rounded-xl bg-brand-50 px-3 py-2 text-sm ring-1 ring-brand-200">
+            → Die App plant: <b>{MAIN_LABEL[main]}</b>
+            <p className="mt-1 text-xs text-slate-600">{MAIN_TEXT[main]}</p>
+            {wants.has('abnehmen') && wants.has('halten') && <p className="mt-1 text-xs text-amber-700">Abnehmen und Gewicht halten widersprechen sich: Abnehmen zählt.</p>}
+          </div>
+        )}
       </Step>
 
       {main && <>
         <Step n={n++} title="Zielwerte (optional)">
-          {main === 'abnehmen' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Zielgewicht" info="Leer lassen, wenn nur der KFA zählt."><NumInput value={g.targetWeightKg} onChange={v => up({ targetWeightKg: v })} unit="kg" /></Field>
-              <Field label="Ziel-KFA" info={`Leer = athletisch (ca. ${athletic} % KFA), wenn auch kein Zielgewicht eingetragen ist.`}><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v })} unit="% KFA" /></Field>
-              <p className="text-xs text-slate-500 sm:col-span-2">Beides eingetragen: der Plan läuft, bis beides erreicht ist. Das Tempo richtet sich nach der Fettmasse (wer mehr Fett hat, kann schneller abnehmen, ohne Muskeln zu verlieren) [Studie].</p>
-            </div>
-          )}
-          {main === 'formen' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Ziel-KFA" info={`Leer = athletisch (ca. ${athletic} % KFA).`}><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v })} unit="% KFA" /></Field>
-              <Field label="Nicht unter Gewicht" info="Optional. Ist dieses Gewicht erreicht, aber der KFA noch nicht, plant die App Rekomposition (Gewicht hält). Das ist deutlich langsamer; die App zeigt dann, wie schnell es ohne Grenze ginge."><NumInput value={g.targetWeightKg} onChange={v => up({ targetWeightKg: v })} unit="kg" /></Field>
-            </div>
-          )}
+          {main === 'abnehmen' && <>
+            <div className="max-w-60"><Field label="Zielgewicht" info="Leer lassen, wenn nur die Figur bzw. der KFA zählt."><NumInput value={g.targetWeightKg} onChange={v => up({ targetWeightKg: v })} unit="kg" /></Field></div>
+            <LookField g={g} up={up} sex={sx} />
+            <p className="text-xs text-slate-500">Nichts eingetragen: bis athletisch (ca. {defaultConfig.plan.athleticBf[sx]} % KFA). Beides eingetragen: der Plan läuft, bis beides erreicht ist.</p>
+          </>}
+          {main === 'formen' && <>
+            <LookField g={g} up={up} sex={sx} />
+            <div className="max-w-60"><Field label="Nicht unter Gewicht" info="Optional. Ginge das nur über eine lange Rekomposition, zählt der KFA (Zeit geht vor) und die App zeigt das an."><NumInput value={g.targetWeightKg} onChange={v => up({ targetWeightKg: v })} unit="kg" /></Field></div>
+          </>}
+          {(main === 'halten' || main === 'aussehen') && <LookField g={g} up={up} sex={sx} />}
           {main === 'aufbau' && <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Muskeln" info="Leer = so viel wie realistisch möglich. Wie viel drin ist, rechnet die App aus Trainingserfahrung und Geschlecht [Modell]."><NumInput value={g.muscleKg} onChange={v => up({ muscleKg: v })} unit="kg" /></Field>
-              <Field label="Zielgewicht" info="Optional, z. B. bei Untergewicht. Für reinen Muskelaufbau lieber „Muskeln“ eintragen."><NumInput value={g.targetWeightKg} onChange={v => up({ targetWeightKg: v })} unit="kg" /></Field>
+              <Field label="Muskeln" info="Leer = so viel wie realistisch möglich [Modell]."><NumInput value={g.muscleKg} onChange={v => up({ muscleKg: v })} unit="kg" /></Field>
+              <Field label="Zielgewicht" info="Optional, z. B. bei Untergewicht."><NumInput value={g.targetWeightKg} onChange={v => up({ targetWeightKg: v })} unit="kg" /></Field>
             </div>
             <Field label="Wo soll es enden?" group>
               <Segmented value={g.endMode ?? 'offen'} onChange={v => up({ endMode: v })} options={[{ value: 'offen', label: 'Wie es kommt' }, { value: 'kfa', label: 'KFA' }, { value: 'kg', label: 'Gewicht' }]} />
               {g.endMode === 'kfa' && <div className="mt-2 max-w-48"><NumInput value={g.endBfPct} onChange={v => up({ endBfPct: v })} unit="% KFA" /></div>}
               {g.endMode === 'kg' && <div className="mt-2 max-w-48"><NumInput value={g.endWeightKg} onChange={v => up({ endWeightKg: v })} unit="kg" /></div>}
-              <p className="mt-2 text-xs text-slate-500">
-                {g.endMode === 'kfa' || g.endMode === 'kg'
-                  ? 'Am Ende plant die App einen Abschluss-Cut ein, damit der Endpunkt erreicht ist.'
-                  : `Der Plan endet dort, wo er gerade ist (beim Lean Bulk bis ca. ${defaultConfig.plan.corridor.lean.ceiling[sx]} % KFA).`}
-              </p>
             </Field>
           </>}
-          {main === 'halten' && (
-            <div className="max-w-60">
-              <Field label="Ziel-KFA" info="Optional. Leer = die App zeigt, was in den nächsten Wochen realistisch ist."><NumInput value={g.targetBfPct} onChange={v => up({ targetBfPct: v })} unit="% KFA" /></Field>
-            </div>
-          )}
         </Step>
 
-        <Step n={n++} title="Bis wann?">
-          <Segmented value={g.mode} onChange={v => up({ mode: v })} options={[{ value: 'asap', label: 'So schnell wie sinnvoll' }, { value: 'monate', label: 'In X Monaten' }, { value: 'datum', label: 'Bis Datum (Event)' }]} />
+        <Step n={n++} title="Wie viel Zeit hat der Kunde?">
+          <Segmented value={g.mode} onChange={v => up({ mode: v })} options={[{ value: 'asap', label: 'So schnell wie sinnvoll' }, { value: 'monate', label: 'In X Monaten' }, { value: 'datum', label: 'Bis Datum' }]} />
           {g.mode === 'asap' && <p className="text-xs text-slate-500">{open
             ? `Ohne Zielwert plant die App die nächsten ${horizon} Wochen und rechnet nach jedem Check-in weiter.`
-            : 'Die App sucht den schnellsten sinnvollen Weg, berechnet die Dauer und hört beim Ziel auf.'}</p>}
+            : 'Die App nimmt den schnellsten sinnvollen Weg und hört beim Ziel auf. Dauert es lange, zeigt sie, was in 6 Monaten realistisch ist.'}</p>}
           {g.mode === 'monate' && <div className="max-w-48"><NumInput value={g.months} onChange={v => up({ months: v })} unit="Monate" /></div>}
-          {g.mode === 'datum' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Datum"><TextInput type="date" value={g.eventDate} onChange={v => up({ eventDate: v })} /></Field>
-              <Field label="Anlass"><TextInput value={g.eventName} onChange={v => up({ eventName: v })} placeholder="z. B. Urlaub, Shooting" /></Field>
-            </div>
-          )}
+          {g.mode === 'datum' && <div className="max-w-60"><Field label="Datum"><TextInput type="date" value={g.eventDate} onChange={v => up({ eventDate: v })} /></Field></div>}
+          {g.mode !== 'asap' && <div className="max-w-80"><Field label="Anlass (optional)"><TextInput value={g.eventName} onChange={v => up({ eventName: v })} placeholder="z. B. Sommer, Hochzeit, Urlaub" /></Field></div>}
         </Step>
 
-        {showWishes.length > 0 && (
-          <Step n={n++} title="Wünsche des Kunden (optional)">
-            <div className="flex flex-wrap gap-2">
-              {showWishes.map(w => <Chip key={w.id} on={wishes.has(w.id)} onClick={() => toggleWish(w.id)}>{w.label}</Chip>)}
-            </div>
-            {showWishes.filter(w => wishes.has(w.id)).map(w => <p key={w.id} className="text-xs text-slate-500"><b>{w.label}:</b> {w.hint}</p>)}
-          </Step>
-        )}
+        <Step n={n++} title="Was danach? (optional)">
+          <TextInput value={g.nextNote} onChange={v => up({ nextNote: v || undefined })} placeholder="z. B. später Muskeln aufbauen" />
+          <p className="text-xs text-slate-500">Nur für dich als Ausblick auf die nächste Etappe, nicht im Plan des Kunden.</p>
+        </Step>
 
         <Button variant="ghost" small onClick={() => onChange(undefined)}>Ziel entfernen</Button>
       </>}

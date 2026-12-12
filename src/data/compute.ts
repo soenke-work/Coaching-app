@@ -3,7 +3,7 @@ import { WISHES,
   segmentNutrition, type NutritionBase, type SegmentNutrition, type GoalInput, type PlanSegment, type SegmentRole,
   type ClientInput, type EngineConfig, type ClientResult, type GoalPlan, type AdaptiveResult, type AdjustmentSuggestion,
 } from '../lib/engine';
-import type { CheckInRecord, ClientProfile, ClientRecord, GoalSettings, PhaseRecord } from './types';
+import type { CheckInRecord, ClientProfile, ClientRecord, GoalSettings, GoalWant, MainGoal, PhaseRecord } from './types';
 import { isCut } from '../lib/engine';
 import { recentSteps, stepOption, stepPlan, stepTargetAt, type StepOption, type StepPlan } from '../lib/steps';
 
@@ -89,6 +89,42 @@ export interface FullResult {
   stepsFromCheckIns?: number;
   /** Abnahme zu langsam: Alternative über Schritte */
   stepOption?: StepOption;
+  /** Soll/Ist gegenüber dem Plan beim Start (nur für den Coach) */
+  track?: PlanTrack;
+}
+
+export interface PlanTrack {
+  sollKg: number;
+  istKg: number;
+  /** Wochen voraus (+) bzw. hinter Plan (−) */
+  weeksAhead: number;
+  plannedEnd: string;
+  expectedEnd?: string;
+}
+
+const addDaysIso = (iso: string, days: number) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + Math.round(days)); return d.toISOString().slice(0, 10); };
+
+/** Soll laut Plan beim Start vs. Ist (7-Tage-Schnitt) zum letzten Check-in */
+export function planTrack(g: GoalSettings, istKg: number, atIso: string, goal?: GoalPlan): PlanTrack | undefined {
+  const ser = g.startSeries, start = g.startedAt;
+  if (!ser || ser.length < 2 || !start || g.startTotalWeeks == null) return undefined;
+  const e = weeksBetween(start, atIso);
+  if (e < 0.5) return undefined;
+  const last = ser[ser.length - 1];
+  const at = (w: number) => {
+    if (w >= last[0]) return last[1];
+    const i = Math.max(0, ser.findIndex(p => p[0] > w) - 1);
+    const [w0, k0] = ser[i], [w1, k1] = ser[i + 1];
+    return k0 + ((k1 - k0) * (w - w0)) / (w1 - w0);
+  };
+  const soll = at(e);
+  const rate = at(Math.min(last[0], e + 1)) - at(Math.max(0, Math.min(last[0], e + 1) - 1));
+  const weeksAhead = Math.abs(rate) >= 0.05 ? (istKg - soll) / rate : 0;
+  return {
+    sollKg: Math.round(soll * 10) / 10, istKg: Math.round(istKg * 10) / 10, weeksAhead: Math.round(weeksAhead * 10) / 10,
+    plannedEnd: addDaysIso(start, g.startTotalWeeks * 7),
+    expectedEnd: goal && !goal.horizon ? addDaysIso(atIso, goal.totalWeeks * 7) : undefined,
+  };
 }
 
 export interface PhaseDue {
@@ -173,6 +209,9 @@ export function computeAll(
         activeRole: planPhase?.planRole,
         weeksInDeficit: deficitRole ? Math.floor(weeksBetween(planPhase!.startDate, todayIso)) : 0,
       }, { ...progressAdjusted(toGoalInput(g, weeks), g, input.weightKg, bfForPlan), horizonWeeks }, cfg);
+      const WL: Record<string, string> = { abnehmen: 'Abnehmen', muskeln: 'Muskeln aufbauen', halten: 'Gewicht halten', aussehen: 'Einfach besser aussehen' };
+      if (g.wants?.length) goal.decision.unshift(`Angekreuzt: ${g.wants.map(w => WL[w]).join(', ')}.`);
+      if (g.wants?.includes('abnehmen') && g.wants.includes('halten')) goal.decision.splice(1, 0, 'Abnehmen und Gewicht halten widersprechen sich: Abnehmen zählt.');
     }
     if (goal) {
       const base: NutritionBase = {
@@ -215,7 +254,9 @@ export function computeAll(
       weightKg: input.weightKg, heightCm: input.heightCm,
     }, cfg);
   }
-  return { cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition, goalBase, goalExpired, bfMissing, planBf, phaseDue, steps, stepsFromCheckIns, stepOption: stepOpt };
+  const lastCi = [...checkIns].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const track = g && lastCi ? planTrack(g, input.weightKg, lastCi.date, goal) : undefined;
+  return { track, cur, input, result, adaptive, activePhase, suggestion, goal, goalNutrition, goalBase, goalExpired, bfMissing, planBf, phaseDue, steps, stepsFromCheckIns, stepOption: stepOpt };
 }
 
 /**
@@ -226,7 +267,8 @@ export function normalizeGoal(goal: GoalSettings, baseWeightKg?: number): GoalSe
   // entfernte Wünsche (z. B. früheres „muskelerhalt“) still herausfiltern
   const known = new Set<string>(WISHES.map(w => w.id));
   const g: GoalSettings = goal.wishes?.some(w => !known.has(w)) ? { ...goal, wishes: goal.wishes.filter(w => known.has(w)) } : goal;
-  if (g.main) return g;
+  if (g.wants) return { ...g, main: mainFromWants(g.wants) };
+  if (g.main) return { ...g, wants: wantsFromMain(g.main) };
   let d = new Set(g.directions ?? []);
   let o: GoalSettings = g;
   if (!g.directions && g.type) {
@@ -244,14 +286,32 @@ export function normalizeGoal(goal: GoalSettings, baseWeightKg?: number): GoalSe
     startedAt: o.startedAt, startWeightKg: o.startWeightKg, startBfPct: o.startBfPct,
   };
   const build = d.has('muskel') || d.has('zunehmen');
-  if (d.has('abnehmen') && build) return { ...common, main: 'formen', targetBfPct: bf, targetWeightKg: lossW };
-  if (d.has('abnehmen')) return { ...common, main: 'abnehmen', targetBfPct: bf, targetWeightKg: lossW };
-  if (build) return {
-    ...common, main: 'aufbau', muscleKg: o.muscleMode === 'kg' ? o.muscleKg : undefined, targetWeightKg: gainW,
+  const w = (main: MainGoal, x: Partial<GoalSettings>): GoalSettings => ({ ...common, ...x, main, wants: wantsFromMain(main) });
+  if (d.has('abnehmen') && build) return w('formen', { targetBfPct: bf, targetWeightKg: lossW });
+  if (d.has('abnehmen')) return w('abnehmen', { targetBfPct: bf, targetWeightKg: lossW });
+  if (build) return w('aufbau', {
+    muscleKg: o.muscleMode === 'kg' ? o.muscleKg : undefined, targetWeightKg: gainW,
     endMode: o.endMode, endBfPct: o.endBfPct, endWeightKg: o.endWeightKg,
-  };
-  return { ...common, main: 'halten' };
+  });
+  return w(d.size ? 'halten' : 'aussehen', {});
 }
+
+/** Häkchen → Hauptziel (Priorität im Hintergrund) */
+export function mainFromWants(wants: GoalWant[]): MainGoal {
+  const h = new Set(wants);
+  if (h.has('abnehmen') && h.has('muskeln')) return 'formen';
+  if (h.has('abnehmen')) return 'abnehmen';
+  if (h.has('muskeln') && h.has('halten')) return 'halten';
+  if (h.has('muskeln')) return 'aufbau';
+  if (h.has('halten')) return 'halten';
+  return 'aussehen';
+}
+export function wantsFromMain(main: MainGoal): GoalWant[] {
+  return main === 'formen' ? ['abnehmen', 'muskeln'] : main === 'abnehmen' ? ['abnehmen'] : main === 'aufbau' ? ['muskeln'] : main === 'halten' ? ['halten'] : ['aussehen'];
+}
+export const MAIN_LABEL: Record<MainGoal, string> = {
+  abnehmen: 'Abnehmen', formen: 'Abnehmen + Muskeln aufbauen', aufbau: 'Muskeln aufbauen', halten: 'Halten / Rekomposition', aussehen: 'Einfach besser aussehen',
+};
 
 /**
  * Laufender Plan: Ziele in kg zählen ab dem Planstart. Bereits Erreichtes wird abgezogen
@@ -273,10 +333,10 @@ export function toGoalInput(goal: GoalSettings, weeks?: number): GoalInput {
   const g = normalizeGoal(goal);
   const main = g.main ?? 'halten';
   const tw = g.targetWeightKg || undefined, bf = g.targetBfPct || undefined;
-  const base = { main, weeks, wishes: g.wishes, strategy: g.strategy };
+  const base = { main, weeks, strategy: g.strategy, look: bf ? undefined : g.look };
   if (main === 'abnehmen') return { ...base, loss: { weightKg: tw, bfPct: bf } };
   if (main === 'formen') return { ...base, loss: { bfPct: bf }, floorWeightKg: tw };
-  if (main === 'halten') return { ...base, loss: bf ? { bfPct: bf } : undefined };
+  if (main === 'halten' || main === 'aussehen') return { ...base, loss: bf ? { bfPct: bf } : undefined };
   return {
     ...base, muscle: { kg: g.muscleKg || undefined }, gain: tw ? { weightKg: tw } : undefined,
     end: g.endMode === 'kfa' && g.endBfPct ? { bfPct: g.endBfPct } : g.endMode === 'kg' && g.endWeightKg ? { weightKg: g.endWeightKg } : undefined,

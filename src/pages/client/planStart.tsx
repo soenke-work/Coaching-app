@@ -48,6 +48,10 @@ export async function startPlanSegment(opts: {
       startedAt: g.startedAt ?? today,
       startWeightKg: first ? cur.weightKg : g.startWeightKg,
       startBfPct: first ? full.planBf?.value ?? cur.bodyFatPct : g.startBfPct,
+      // Plan beim Start merken: Soll/Ist bei den Check-ins (nur bei Ziel mit Zielwert)
+      ...(first && full.goal && !full.goal.horizon ? {
+        startSeries: full.goal.series.map(pt => [pt.week, pt.weightKg] as [number, number]), startTotalWeeks: full.goal.totalWeeks,
+      } : {}),
     } });
   }
   return true;

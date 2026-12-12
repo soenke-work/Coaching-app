@@ -373,10 +373,29 @@ describe('Ziel-Planer: Kombi-Ziele, Wünsche, Korridore', () => {
     expect(p.timeline.some(s => s.role === 'aufbau')).toBe(false);
     expect(p.totalWeeks).toBeLessThan(30);
   });
-  it('Abnehmen + Muskeln mit Mindestgewicht: nie darunter, danach Rekomposition; Alternative ohne Grenze', () => {
+  it('Mindestgewicht, das nur über lange Rekomposition ginge: Zeit geht vor, der KFA zählt', () => {
     const p = planGoal({ ...fort, weightKg: 72, bodyFatPct: 13 }, { main: 'formen', loss: { bfPct: 10 }, floorWeightKg: 70.5 });
-    expect(Math.min(...p.series.map(x => x.weightKg))).toBeGreaterThanOrEqual(70.4);
-    expect(p.warnings.join(' ')).toMatch(/ohne Zielgewicht-Grenze/);
+    expect(p.totalWeeks).toBeLessThan(10);
+    expect(p.warnings.join(' ')).toMatch(/Zeit geht vor/);
+  });
+  it('Mindestgewicht, das kaum bremst, wird eingehalten', () => {
+    const p = planGoal({ ...fort, weightKg: 72, bodyFatPct: 13 }, { main: 'formen', loss: { bfPct: 11 }, floorWeightKg: 70 });
+    expect(Math.min(...p.series.map(x => x.weightKg))).toBeGreaterThanOrEqual(69.9);
+  });
+  it('Besser aussehen: nach KFA erst abnehmen, dann Abnehmen + Muskeln, schlank → Lean Bulk', () => {
+    expect(planGoal({ ...fort, weightKg: 95, bodyFatPct: 28 }, { main: 'aussehen' })).toMatchObject({ main: 'abnehmen' });
+    expect(planGoal({ ...fort, weightKg: 80, bodyFatPct: 15 }, { main: 'aussehen' })).toMatchObject({ main: 'formen' });
+    expect(planGoal({ ...fort, weightKg: 75, bodyFatPct: 11 }, { main: 'aussehen' })).toMatchObject({ main: 'aufbau', horizon: true });
+  });
+  it('Zielfigur „Bauchmuskeln sichtbar“ wird zum Ziel-KFA', () => {
+    const p = planGoal({ ...fort, weightKg: 80, bodyFatPct: 16 }, { main: 'formen', look: 'bauchmuskeln' });
+    expect(p.end.bfPct).toBeLessThanOrEqual(11.1);
+  });
+  it('Realitäts-Check: Ziel in der Zeit nicht machbar → was realistisch ist, plus Gesprächshilfe', () => {
+    const p = planGoal({ ...fort, weightKg: 90, bodyFatPct: 25 }, { main: 'abnehmen', loss: { weightKg: 80 }, weeks: 6 });
+    expect(p.reality?.text).toMatch(/nicht realistisch/);
+    expect(p.reality?.talk).toMatch(/Etappenziel/);
+    expect(p.decision.length).toBeGreaterThan(1);
   });
   it('Abnehmen + Muskeln: moderates Tempo (höchstens ca. 0,7 % pro Woche)', () => {
     const p = planGoal({ ...fort, weightKg: 85, bodyFatPct: 20 }, { main: 'formen', loss: { bfPct: 12 } });
@@ -405,10 +424,12 @@ describe('Ziel-Planer: Kombi-Ziele, Wünsche, Korridore', () => {
     expect(g.strategies.every(s => !s.name.includes('Bulk +') || s.name.startsWith('Lean'))).toBe(true);
     expect(g.wishCost).toBeTruthy();
   });
-  it('Aufbau: Lean Bulk als Normalfall, Bulk nur bei Untergewicht oder Wunsch', () => {
+  it('Aufbau: Lean Bulk, Bulk nur bei Untergewicht, bei hohem KFA kein Cut vorneweg', () => {
     expect(planGoal(thin, { muscle: { kg: 8 } }).chosen).toMatch(/^Lean Bulk/);
-    expect(planGoal(thin, { muscle: { kg: 8 }, wishes: ['tempo_vor_optik'] }).strategies.some(s => /^Bulk/.test(s.name))).toBe(true);
     expect(planGoal({ ...thin, weightKg: 54 }, { muscle: { kg: 8 } }).strategies.some(s => /^Bulk/.test(s.name))).toBe(true);
+    const fat = planGoal({ ...fort, weightKg: 85, bodyFatPct: 20 }, { main: 'aufbau', muscle: { kg: 3 } });
+    expect(fat.timeline[0].role).not.toBe('mini_cut');
+    expect(fat.timeline[0].role).not.toBe('cut');
   });
   it('Aufbau offen: rollierender Planungszeitraum (12 Wochen)', () => {
     const g = planGoal(thin, { muscle: {}, gain: {} });

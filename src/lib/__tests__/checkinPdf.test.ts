@@ -15,7 +15,7 @@ async function filled(values: Record<string, string | boolean>) {
   const form = pdf.getForm();
   for (const [k, v] of Object.entries(values)) {
     if (v === true) form.getCheckBox(k).check();
-    else if (/^(hunger|energie|leistung|zyklus|kfa_methode)$/.test(k)) form.getRadioGroup(k).select(v as string);
+    else if (/^(hunger|energie|leistung|zyklus|kfa_methode)$/.test(k)) form.getCheckBox(`${k}__${v}`).check();
     else form.getTextField(k).setText(v as string);
   }
   return pdf.save();

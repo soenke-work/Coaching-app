@@ -195,6 +195,17 @@ export const defaultConfig = {
       /** Zielgewicht erreicht, KFA noch nicht: höchstens so lange Rekomposition */
       maxRecompWeeks: 26,
     },
+    /**
+     * Hauptziel „Einfach besser aussehen“: die App wählt nach KFA [Praxis].
+     * Über highBf erst abnehmen bis cutToBf, darüber bis athletisch (athleticBf) Abnehmen + Muskeln, darunter Lean Bulk.
+     */
+    aussehen: { highBf: { m: 18, f: 28 }, cutToBf: { m: 15, f: 25 } },
+    /** Zielfigur in Alltagssprache → Ziel-KFA [Praxis]; „etwas schlanker“ = aktueller KFA − schlankerPts (höchstens bis „flacher Bauch“) */
+    look: { flach: { m: 15, f: 24 }, bauchmuskeln: { m: 11, f: 20 }, schlankerPts: 4 },
+    /** Ziel dauert länger: zusätzlich zeigen, was in so vielen Wochen realistisch ist (typische Coaching-Dauer 3–6 Monate) */
+    realisticWeeks: 26,
+    /** Aufbau bei KFA über dem Lean-Korridor ohne Cut vorneweg: so viele %-Punkte Spielraum über dem Start-KFA [Praxis] */
+    highStartRoomPts: 3,
     /** längster simulierter Zeitraum */
     maxWeeks: 520,
     /**

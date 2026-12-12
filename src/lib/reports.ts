@@ -253,7 +253,7 @@ const ORDER: Record<string, string[]> = {
 /** Gewichtung der Messwerte nach Hauptziel */
 export function goalType(goal?: GoalSettings): keyof typeof ORDER {
   const main = goal ? normalizeGoal(goal, goal.startWeightKg).main : undefined;
-  if (main === 'formen' || main === 'halten') return 'rekomp';
+  if (main === 'formen' || main === 'halten' || main === 'aussehen') return 'rekomp';
   if (main === 'abnehmen') return 'abnehmen';
   if (main === 'aufbau') return goal?.muscleKg || !goal?.targetWeightKg ? 'muskel' : 'zunehmen';
   return 'allgemein';
@@ -270,6 +270,7 @@ export function goalText(c: ClientRecord): string | undefined {
     case 'formen': return `Abnehmen und Muskeln aufbauen${bf ? ` (${n1(bf)} % Körperfett)` : ''}`;
     case 'aufbau': return g.muscleKg ? `${n1(g.muscleKg)} kg Muskeln aufbauen` : tw ? `Zunehmen auf ${n1(tw)} kg` : 'Muskeln aufbauen';
     case 'halten': return `Gewicht halten, Körper formen${bf ? ` (${n1(bf)} % Körperfett)` : ''}`;
+    case 'aussehen': return 'Besser aussehen';
     default: return undefined;
   }
 }

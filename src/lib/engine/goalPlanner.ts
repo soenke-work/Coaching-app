@@ -8,20 +8,28 @@ export type Ampel = 'gruen' | 'gelb' | 'rot';
 /** Kundenwünsche, die den Weg beeinflussen */
 export type Wish = 'immer_lean' | 'tempo_vor_optik' | 'nie_diaeten' | 'wenig_appetit' | 'kraft' | 'diet_breaks';
 
-export const WISHES: { id: Wish; label: string; hint: string; for: 'aufbau' | 'abnehmen'; excludes?: Wish[] }[] = [
-  { id: 'immer_lean', label: 'Immer lean aussehen', hint: 'Noch weniger Fett: engerer KFA-Korridor, kleiner Überschuss, kein Bulk.', for: 'aufbau', excludes: ['tempo_vor_optik'] },
-  { id: 'tempo_vor_optik', label: 'Tempo vor Optik', hint: 'Mehr Fett ist okay, wenn es schneller geht (Bulk erlaubt).', for: 'aufbau', excludes: ['immer_lean'] },
-  { id: 'nie_diaeten', label: 'Möglichst nie diäten', hint: 'Keine Mini-Cuts: an der KFA-Obergrenze Rekomposition statt Defizit.', for: 'aufbau' },
-  { id: 'wenig_appetit', label: 'Wenig Appetit', hint: 'Höchstens ca. 200 kcal Überschuss, kein Bulk.', for: 'aufbau' },
-  { id: 'kraft', label: 'Kraft im Vordergrund', hint: 'Etwas mehr Überschuss ist okay (Helms 2023: mehr Kraftzuwachs beim Bankdrücken).', for: 'aufbau' },
-  { id: 'diet_breaks', label: 'Diet Breaks / Pausen', hint: 'Nach 10 Wochen Defizit 1 Woche Erhaltungskalorien.', for: 'abnehmen' },
-];
+/** Zusatzwünsche entfallen: die App plant nach festen Regeln (kein Bulk außer bei Untergewicht). Typ bleibt für alte Daten. */
+export const WISHES: { id: Wish; label: string; hint: string; for: 'aufbau' | 'abnehmen'; excludes?: Wish[] }[] = [];
 
 /**
  * Ziel: jede Richtung optional; Zahl fehlt = offen (so viel wie sinnvoll).
  * Abnehmen offen = bis athletischer KFA. Alles offen = Planungszeitraum (12 Monate).
  */
-export type MainGoalId = 'abnehmen' | 'formen' | 'aufbau' | 'halten';
+export type MainGoalId = 'abnehmen' | 'formen' | 'aufbau' | 'halten' | 'aussehen';
+/** Zielfigur in Alltagssprache */
+export type Look = 'schlanker' | 'flach' | 'bauchmuskeln';
+export const LOOKS: { id: Look; label: string }[] = [
+  { id: 'schlanker', label: 'Etwas schlanker' },
+  { id: 'flach', label: 'Flacher Bauch' },
+  { id: 'bauchmuskeln', label: 'Bauchmuskeln sichtbar' },
+];
+/** Ziel-KFA zur Zielfigur [Praxis] */
+export function lookBf(look: Look, sex: Sex, bf: number, cfg: EngineConfig = defaultConfig) {
+  const l = cfg.plan.look;
+  if (look === 'bauchmuskeln') return l.bauchmuskeln[sex];
+  if (look === 'flach') return l.flach[sex];
+  return Math.max(l.flach[sex], bf - l.schlankerPts);
+}
 
 export interface GoalInput {
   /** Hauptziel; fehlt es, wird es aus den Richtungen abgeleitet */
@@ -33,6 +41,8 @@ export interface GoalInput {
   gain?: { kg?: number; weightKg?: number };
   /** Hauptziel „formen“: nicht unter dieses Gewicht */
   floorWeightKg?: number;
+  /** Zielfigur statt Ziel-KFA */
+  look?: Look;
   /** Zeitraum in Wochen; fehlt er: so schnell wie möglich */
   weeks?: number;
   wishes?: Wish[];
@@ -122,6 +132,14 @@ export interface GoalPlan {
   endTarget?: { bfPct?: number; weightKg?: number };
   warnings: string[];
   bfEstimated: boolean;
+  /** Entscheidungsweg: welche Regel gegriffen hat (nur für den Coach) */
+  decision: string[];
+  /** Realitäts-Check: Ziel in der Zeit nicht (ganz) machbar oder dauert lange; mit Gesprächshilfe */
+  reality?: { text: string; talk: string };
+  /** Ausblick auf die nächste Etappe (nur für den Coach) */
+  outlook?: string;
+  /** tatsächlich geplantes Hauptziel („aussehen“ wird nach KFA aufgelöst) */
+  main: Exclude<MainGoalId, 'aussehen'>;
 }
 
 export const WEEKS_PER_MONTH = 4.345;
@@ -327,6 +345,8 @@ interface Strategy {
   kind: 'build' | 'cut' | 'recomp' | 'formen';
   build?: { phase: 'lean_bulk' | 'bulk'; surplus: number };
   prefix: 'none' | 'cut' | 'recomp';
+  /** Aufbau bei hohem KFA ohne Cut vorneweg: Korridor ab dem aktuellen KFA */
+  fromHigh?: boolean;
 }
 
 interface Targets { muscle?: number; lossW?: number; lossBf?: number; gainW?: number }
@@ -357,6 +377,7 @@ const finished = (s: Sim, x: Ctx) => !x.horizon && allDone(s, x.t);
 function corridor(st: Strategy, x: Ctx) {
   const p = x.cfg.plan;
   const k = st.build?.phase === 'bulk' ? p.corridor.bulk : x.wishes.has('immer_lean') ? p.corridor.leanStrict : p.corridor.lean;
+  if (st.fromHigh) return { ceiling: x.bf + p.highStartRoomPts, floor: x.bf - 1 };
   return { ceiling: k.ceiling[x.c.sex], floor: k.floor[x.c.sex] };
 }
 
@@ -513,17 +534,20 @@ function candidates(x: Ctx): Strategy[] {
     { name: 'Rekomposition (Gewicht halten)', kind: 'recomp', prefix: 'none' },
   ];
   if (x.main === 'halten') return [{ name: 'Rekomposition (Gewicht halten)', kind: 'recomp', prefix: 'none' }];
-  // Aufbau: Lean Bulk ist der Normalfall; Bulk nur bei Untergewicht oder auf Wunsch („Tempo vor Optik“, „Kraft im Vordergrund“)
+  // Aufbau: Lean Bulk ist der Normalfall; Bulk nur bei Untergewicht
   const small = wishes.has('immer_lean') || wishes.has('wenig_appetit');
-  const bulkOk = !small && (wishes.has('tempo_vor_optik') || wishes.has('kraft') || underweight(x.c));
+  const bulkOk = underweight(x.c);
   const lean = p.leanBulkSurplus.filter(v => !small || v <= p.smallSurplusMax);
   const bulk = bulkOk ? p.bulkSurplus : [];
   const builds = [...lean.map(v => ({ phase: 'lean_bulk' as const, surplus: v })), ...bulk.map(v => ({ phase: 'bulk' as const, surplus: v }))];
-  const prefixes: Strategy['prefix'][] = ['none'];
-  if (x.bf > p.corridor.lean.ceiling[x.c.sex] && !wishes.has('nie_diaeten')) prefixes.push('recomp');
-  for (const prefix of prefixes) for (const b of builds) {
-    const pre = prefix === 'recomp' ? 'Rekomp → ' : '';
-    out.push({ name: `${pre}${b.phase === 'lean_bulk' ? 'Lean Bulk' : 'Bulk'} +${b.surplus} kcal`, kind: 'build', build: b, prefix });
+  // hoher KFA: direkter Weg, kein Cut vorneweg – entweder erst Rekomposition oder Lean Bulk ab dem aktuellen KFA (schnellerer gewinnt)
+  const high = x.bf > p.corridor.lean.ceiling[x.c.sex];
+  for (const b of builds) {
+    const nm = `${b.phase === 'lean_bulk' ? 'Lean Bulk' : 'Bulk'} +${b.surplus} kcal`;
+    if (high) {
+      out.push({ name: `Rekomp → ${nm}`, kind: 'build', build: b, prefix: 'recomp' });
+      out.push({ name: `${nm} (ab aktuellem KFA)`, kind: 'build', build: b, prefix: 'none', fromHigh: true });
+    } else out.push({ name: nm, kind: 'build', build: b, prefix: 'none' });
   }
   return out;
 }
@@ -585,8 +609,35 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
     warnings.push(`Kein KFA vorhanden: grob aus dem BMI geschätzt (${fmt(bf, 1)} %, Deurenberg 1991). Bei muskulösen Personen deutlich zu hoch. Für einen genauen Plan KFA messen.`);
   }
   const wishes = new Set(g.wishes ?? []);
+  const decision: string[] = [];
+  const kfaTxt = `KFA ${fmt(bf, 1)} %${bfEstimated ? ' (geschätzt)' : ''}`;
+  // Ziel-KFA: Zahl schlägt Zielfigur
+  const wantBf = g.loss?.bfPct || (g.look ? lookBf(g.look, c.sex, bf, cfg) : undefined);
+  if (g.look && !g.loss?.bfPct) decision.push(`Zielfigur „${LOOKS.find(l => l.id === g.look)?.label}“ → Ziel-KFA ca. ${fmt(wantBf!, 1)} %.`);
   // Hauptziel (altes Format: aus den Richtungen abgeleitet)
-  const main: MainGoalId = g.main ?? (g.loss && (g.muscle || g.gain) ? 'formen' : g.loss ? 'abnehmen' : g.muscle || g.gain ? 'aufbau' : 'halten');
+  const asked: MainGoalId = g.main ?? (g.loss && (g.muscle || g.gain) ? 'formen' : g.loss ? 'abnehmen' : g.muscle || g.gain ? 'aufbau' : 'halten');
+  let main: Exclude<MainGoalId, 'aussehen'>;
+  let outlook: string | undefined;
+  let stageBf: number | undefined; // Etappenziel bei „besser aussehen“
+  if (asked === 'aussehen') {
+    const high = p.aussehen.highBf[c.sex], athletic = wantBf ?? p.athleticBf[c.sex];
+    if (bf > high) {
+      main = 'abnehmen'; stageBf = Math.max(p.aussehen.cutToBf[c.sex], athletic);
+      decision.push(`Besser aussehen bei ${kfaTxt} (über ${high} %): erst abnehmen bis ca. ${fmt(stageBf)} % KFA.`);
+      outlook = `Danach: Abnehmen + Muskeln aufbauen bis ca. ${fmt(athletic)} % KFA, anschließend Lean Bulk. Die App schlägt den nächsten Schritt vor, sobald er fällig ist.`;
+    } else if (bf > athletic + 0.5) {
+      main = 'formen'; stageBf = athletic;
+      decision.push(`Besser aussehen bei ${kfaTxt}: Abnehmen + Muskeln aufbauen bis ca. ${fmt(athletic)} % KFA.`);
+      outlook = 'Danach: Lean Bulk (Muskeln aufbauen, schlank bleiben). Die App schlägt den Wechsel vor, sobald er fällig ist.';
+    } else {
+      main = 'aufbau';
+      decision.push(`Besser aussehen bei ${kfaTxt}: schon schlank, also Muskeln aufbauen (Lean Bulk).`);
+    }
+  } else {
+    main = asked;
+    const label: Record<string, string> = { abnehmen: 'Abnehmen', formen: 'Abnehmen + Muskeln aufbauen', aufbau: 'Muskeln aufbauen', halten: 'Halten / Rekomposition' };
+    decision.push(`Hauptziel: ${label[main]} (${kfaTxt}).`);
+  }
   const t: Targets = {};
   let floorW: number | undefined;
   if (main === 'aufbau') {
@@ -594,8 +645,9 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
     const gw = g.gain?.weightKg ?? (g.gain?.kg != null && g.gain.kg > 0 ? c.weightKg + g.gain.kg : undefined);
     if (gw != null && gw > c.weightKg + 0.05) t.gainW = gw;
   } else {
-    const lw = g.loss?.weightKg ?? (g.loss?.kg != null && g.loss.kg > 0 ? c.weightKg - g.loss.kg : undefined);
-    if (g.loss?.bfPct != null && g.loss.bfPct > 0) t.lossBf = g.loss.bfPct;
+    const lw = asked === 'aussehen' ? undefined : g.loss?.weightKg ?? (g.loss?.kg != null && g.loss.kg > 0 ? c.weightKg - g.loss.kg : undefined);
+    const tb = stageBf ?? wantBf;
+    if (tb != null && tb > 0) t.lossBf = tb;
     if (main === 'abnehmen') {
       if (lw != null && lw < c.weightKg - 0.05) t.lossW = lw;
       if (t.lossW == null && t.lossBf == null) t.lossBf = Math.min(p.athleticBf[c.sex], bf);
@@ -616,7 +668,8 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   // offenes Ziel (Aufbau ohne Zahl, Halten ohne Ziel-KFA) → rollierender Planungszeitraum
   const horizon = !hasNumeric(t);
   const maxWeek = asap ? (horizon ? Math.max(1, Math.round(g.horizonWeeks ?? p.horizonWeeks)) : p.maxWeeks) : Math.max(1, Math.round(g.weeks!));
-  const paced = !asap && (main === 'abnehmen' || main === 'formen');
+  // „besser aussehen“ mit Termin: nicht künstlich verlangsamen, sondern bis zum Termin so viel wie möglich (nächster Schritt folgt)
+  const paced = !asap && asked !== 'aussehen' && (main === 'abnehmen' || main === 'formen');
   const buildGoal = main === 'aufbau';
   const end = buildGoal && g.end && (g.end.bfPct || g.end.weightKg) ? { bf: g.end.bfPct || undefined, w: g.end.weightKg || undefined } : undefined;
   const x: Ctx = { c, bf, realBf: !bfEstimated, cfg, wishes, main, floorW, t, maxWeek, horizon, paced, end, fixed: horizon || !asap };
@@ -628,8 +681,24 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
     const faster = solve(x, g.strategy, true);
     if (allDone(faster.best.s, t)) { solved = faster; aboveAlpert = true; }
   }
+  // Zeit vor Perfektion: bremst das Mindestgewicht stark (nur über lange Rekomposition erreichbar), zählt der KFA
+  let floorNote: string | undefined;
+  if (main === 'formen' && floorW != null && asap) {
+    const free = solve({ ...x, floorW: undefined }, g.strategy);
+    const fw = free.best.s.week, sw = solved.best.s.week;
+    if (allDone(free.best.s, t) && (!allDone(solved.best.s, t) || sw > Math.max(fw * 1.5, fw + 8))) {
+      floorNote = `Gewicht ${fmt(floorW, 1)} kg und ${fmt(t.lossBf!, 1)} % KFA passen nicht schnell zusammen (nur über lange Rekomposition, ca. ${fmt(sw / WEEKS_PER_MONTH, 1)} Monate). Zeit geht vor: Der KFA zählt, Ende bei ca. ${fmt(free.best.s.weight, 1)} kg nach ca. ${fmt(fw / WEEKS_PER_MONTH, 1)} Monaten.`;
+      solved = free; floorW = undefined; x.floorW = undefined;
+    }
+  }
   const { best, runs, recommended, overridden } = solved;
   const s = best.s;
+  if (floorNote) { warnings.push(floorNote); decision.push('Zielgewicht und Ziel-KFA passen nicht schnell zusammen: Zeit geht vor, der KFA zählt.'); }
+  decision.push(asap ? (horizon ? `Zeit: kein Zielwert, also rollierend die nächsten ${maxWeek} Wochen.` : 'Zeit: so schnell wie sinnvoll, der Plan endet am Ziel.') : `Zeit: ${fmt(maxWeek / WEEKS_PER_MONTH, 1)} Monate vorgegeben.`);
+  if (main === 'aufbau' && best.st.fromHigh) decision.push(`KFA über ${fmt(p.corridor.lean.ceiling[c.sex])} %: kein Cut vorneweg, Lean Bulk ab dem aktuellen KFA (höchstens ca. +${p.highStartRoomPts} %-Punkte, dann kurzer Mini-Cut).`);
+  if (main === 'aufbau' && best.st.prefix === 'recomp') decision.push(`KFA über ${fmt(p.corridor.lean.ceiling[c.sex])} %: erst Rekomposition, dann Lean Bulk (kein Bulk, kein langer Cut vorneweg).`);
+  if (best.st.build?.phase === 'bulk') decision.push('Untergewicht (BMI unter 18,5): größerer Überschuss (Bulk) sinnvoll.');
+  decision.push(`Gewählter Weg: ${best.st.name}${overridden ? ' (von dir gewählt)' : ''}.`);
   const reached = reachedGoal(s, x);
 
   const startExp = assessExperience({ trainingYears: c.trainingYears, sex: c.sex, heightCm: c.heightCm, ffmKg: bfEstimated ? undefined : c.weightKg * (1 - bf / 100) }, cfg);
@@ -761,6 +830,26 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
     wishCost = bits.length ? `Die Wünsche bewirken: ${bits.join(', ')} (gegenüber dem Weg ohne Wünsche).` : 'Die Wünsche kosten hier praktisch nichts.';
   }
 
+  // Realitäts-Check mit Gesprächshilfe
+  let reality: GoalPlan['reality'];
+  const at = (w: number) => s.series[Math.min(s.series.length - 1, Math.max(0, Math.round(w)))];
+  const desc = (pt: SeriesPoint) => [main !== 'aufbau' || t.gainW != null ? `ca. ${fmt(pt.weightKg, 1)} kg` : '', `${fmt(pt.bfPct, 1)} % KFA`, muscleRelevant && pt.muscleKg >= 0.3 ? `+${fmt(pt.muscleKg, 1)} kg Muskeln` : ''].filter(Boolean).join(', ');
+  if (!asap && !horizon && ampel !== 'gruen') {
+    const free = solve({ ...x, maxWeek: p.maxWeeks, paced: false }).best.s;
+    const full = allDone(free, t) ? ` Das komplette Ziel braucht ca. ${mo(free.week)} Monate.` : '';
+    const got = desc(at(maxWeek));
+    reality = {
+      text: `Ziel in ${fmt(months, 1)} Monaten nicht realistisch. Machbar bis dahin: ${got}.${full}`,
+      talk: `„Dein Ziel ist gut, aber in ${fmt(months, 1)} Monaten schaffen wir realistisch ${got}.${full ? ` Für das komplette Ziel brauchen wir ca. ${mo(free.week)} Monate.` : ''} Sollen wir das als erstes Etappenziel nehmen und danach weitermachen?“`,
+    };
+  } else if (!horizon && s.week > p.realisticWeeks) {
+    const got = desc(at(p.realisticWeeks));
+    reality = {
+      text: `Das Ziel braucht ca. ${mo(s.week)} Monate. In 6 Monaten realistisch: ${got}.`,
+      talk: `„Dein Ziel braucht realistisch ca. ${mo(s.week)} Monate. In den ersten 6 Monaten schaffen wir ${got}, das ist ein gutes erstes Etappenziel.“`,
+    };
+  }
+
   if (s.bf < cfg.lowBf[c.sex]) warnings.push(`End-KFA ca. ${fmt(s.bf, 1)} %: unter ${cfg.lowBf[c.sex]} %, nur kurzfristig halten.`);
 
   const strategies: StrategyResult[] = runs.map(r => ({
@@ -771,7 +860,7 @@ export function planGoal(c: GoalClient, g: GoalInput, cfg: EngineConfig = defaul
   }));
 
   return {
-    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, horizon, strategies, wishCost, endHint,
+    ampel, headline, reasons, alternatives, warnings, bfEstimated, asap, horizon, strategies, wishCost, endHint, decision, reality, outlook, main,
     endTarget: end ? { bfPct: end.bf, weightKg: end.w } : undefined,
     chosen: best.st.name, overridden,
     timeline: s.timeline.map(seg => ({ ...seg, startWeight: round1(seg.startWeight), endWeight: round1(seg.endWeight), startBf: round1(seg.startBf), endBf: round1(seg.endBf) })),

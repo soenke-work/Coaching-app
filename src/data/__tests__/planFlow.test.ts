@@ -94,3 +94,20 @@ describe('Endpunkt und Fortschritt seit Planstart', () => {
     expect(f.goal!.timeline.length).toBe(0);
   });
 });
+
+describe('Häkchen-Ziele und Soll/Ist', async () => {
+  const { mainFromWants, planTrack } = await import('../compute');
+  it('Häkchen → Hauptziel', () => {
+    expect(mainFromWants(['abnehmen', 'muskeln'])).toBe('formen');
+    expect(mainFromWants(['abnehmen', 'halten'])).toBe('abnehmen');
+    expect(mainFromWants(['muskeln', 'halten'])).toBe('halten');
+    expect(mainFromWants(['aussehen', 'muskeln'])).toBe('aufbau');
+    expect(mainFromWants([])).toBe('aussehen');
+  });
+  it('Soll/Ist: schwerer als geplant → Wochen hinter Plan', () => {
+    const t = planTrack({ mode: 'asap', startedAt: '2026-01-05', startSeries: [[0, 85], [4, 83], [8, 81]], startTotalWeeks: 8 }, 84, '2026-02-02')!;
+    expect(t.sollKg).toBe(83);
+    expect(t.weeksAhead).toBeCloseTo(-2, 1);
+    expect(t.plannedEnd).toBe('2026-03-02');
+  });
+});

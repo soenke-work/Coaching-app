@@ -260,12 +260,12 @@ async function layoutForm(opts: FormOpts, tight: boolean, breakAt = -1): Promise
       if (it0.kind === 'radio') {
         need(G.radio);
         text(it0.label, M, y - 9, 8.5);
-        const rg = form.createRadioGroup(it0.name);
+        // Einzelauswahl als einzelne Kästchen (Name__Wert): Auswahlkreise lassen sich in manchen Android-Ansichten nicht antippen
         let cx = M;
         for (const o of it0.options) {
           const lw = font.widthOfTextAtSize(pdfSafe(o.label), 9);
           if (cx + BOX + 6 + lw > A4.w - M) break;
-          rg.addOptionToPage(o.value, page, { x: cx, y: y - G.radio + 10, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
+          form.createCheckBox(`${it0.name}${CHOICE_SEP}${o.value}`).addToPage(page, { x: cx, y: y - G.radio + 10, width: BOX, height: BOX, borderColor: GREY, borderWidth: 0.8, backgroundColor: FIELD_BG });
           text(o.label, cx + BOX + 6, y - G.radio + 15, 9, font, INK);
           cx += BOX + 6 + lw + 16;
         }
@@ -337,6 +337,9 @@ async function completeFormResources(pdf: PDFDocument, font: PDFFont) {
   }
 }
 
+/** Trenner im Feldnamen bei Einzelauswahl als Kästchen */
+export const CHOICE_SEP = '__';
+
 /** Felder einer PDF auslesen (Name → Text bzw. gewählte Option bzw. 'ja' bei Häkchen) und die Stichwörter */
 export async function readPdf(bytes: ArrayBuffer | Uint8Array): Promise<{ fields: Record<string, string>; keywords: string }> {
   const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
@@ -344,7 +347,13 @@ export async function readPdf(bytes: ArrayBuffer | Uint8Array): Promise<{ fields
   for (const f of pdf.getForm().getFields()) {
     const n = f.getName();
     if (f instanceof PDFTextField) { const v = f.getText()?.trim(); if (v) fields[n] = v; }
-    else if (f instanceof PDFCheckBox) { if (buttonValue(f)) fields[n] = 'ja'; }
+    else if (f instanceof PDFCheckBox) {
+      if (!buttonValue(f)) continue;
+      const i = n.indexOf(CHOICE_SEP);
+      // Einzelauswahl aus Kästchen: erstes angekreuztes zählt
+      if (i > 0) { const base = n.slice(0, i); if (!fields[base]) fields[base] = n.slice(i + CHOICE_SEP.length); }
+      else fields[n] = 'ja';
+    }
     else if (f instanceof PDFRadioGroup) { const v = buttonValue(f); if (v) fields[n] = v; }
   }
   return { fields, keywords: pdf.getKeywords() ?? '' };

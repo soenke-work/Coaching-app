@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { CartesianGrid, ComposedChart, Legend, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { saveClient } from '../../data/db';
-import { fmtDate, normalizeGoal } from '../../data/compute';
+import { MAIN_LABEL, fmtDate, normalizeGoal } from '../../data/compute';
+import { LOOKS } from '../../lib/engine';
 import { WEEKS_PER_MONTH, segmentNutrition, type EngineConfig, type GoalPlan, type PlanSegment, type SegmentNutrition, type StrategyResult } from '../../lib/engine';
 import type { FullResult } from '../../data/compute';
 import type { ClientRecord } from '../../data/types';
@@ -9,7 +10,7 @@ import { PhaseDueBanner, startPlanSegment } from './planStart';
 import type { GoalSettings } from '../../data/types';
 import { AmpelBadge, Button, Card, Empty, Warnings, cx, kcal, n0, n1 } from '../../ui/kit';
 import { axisProps, tooltipProps, useChartColors } from '../../ui/theme';
-import { GoalEditor, MAIN_GOALS } from './GoalEditor';
+import { GoalEditor } from './GoalEditor';
 import { BfMissingCard } from './BfMissing';
 import type { TabProps } from './shared';
 import { StartPlanCard } from './StartPlan';
@@ -34,13 +35,16 @@ const signed = (v: number) => `${v > 0.04 ? '+' : v < -0.04 ? '−' : ''}${n1(Ma
 export function goalLabel(goal?: GoalSettings) {
   if (!goal) return '';
   const g = normalizeGoal(goal, goal.startWeightKg);
-  const parts: string[] = [MAIN_GOALS.find(m => m.id === g.main)?.short ?? 'Ziel'];
-  const tw = g.targetWeightKg, bf = g.targetBfPct;
+  const parts: string[] = [g.main ? MAIN_LABEL[g.main] : 'Ziel'];
+  const tw = g.targetWeightKg;
+  const bf = g.targetBfPct;
+  const look = !bf && g.look ? LOOKS.find(l => l.id === g.look)?.label : undefined;
+  if (look) parts.push(look);
   if (g.main === 'abnehmen') { if (tw) parts.push(`auf ${n1(tw)} kg`); if (bf) parts.push(`${n1(bf)} % KFA`); }
   if (g.main === 'formen') { if (bf) parts.push(`${n1(bf)} % KFA`); if (tw) parts.push(`nicht unter ${n1(tw)} kg`); }
   if (g.main === 'aufbau') { if (g.muscleKg) parts.push(`+${n1(g.muscleKg)} kg Muskeln`); if (tw) parts.push(`auf ${n1(tw)} kg`); }
-  if (g.main === 'halten' && bf) parts.push(`${n1(bf)} % KFA`);
-  const when = g.mode === 'asap' ? 'so schnell wie möglich' : g.mode === 'datum' ? `bis ${fmtDate(g.eventDate ?? '')}${g.eventName ? ` (${g.eventName})` : ''}` : `in ${n1(g.months)} Monaten`;
+  if ((g.main === 'halten' || g.main === 'aussehen') && bf) parts.push(`${n1(bf)} % KFA`);
+  const when = g.mode === 'asap' ? 'so schnell wie sinnvoll' : g.mode === 'datum' ? `bis ${fmtDate(g.eventDate ?? '')}${g.eventName ? ` (${g.eventName})` : ''}` : `in ${n1(g.months)} Monaten${g.eventName ? ` (${g.eventName})` : ''}`;
   return `${parts[0]}${parts.length > 1 ? `: ${parts.slice(1).join(', ')}` : ''} · ${when}`;
 }
 
@@ -232,15 +236,15 @@ function OptionCard({ s, top, rank, client, full, cfg, running }: {
 
 /** Empfohlener Plan + gerankte Alternativen, jeweils direkt startbar */
 function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: ClientRecord; full: FullResult; cfg: EngineConfig }) {
-  const [all, setAll] = useState(false);
   const top = plan.strategies.find(s => s.chosen) ?? plan.strategies[0];
   const rest = plan.strategies.filter(s => s !== top);
   const ranked = [...rest.filter(s => s.reached), ...rest.filter(s => !s.reached)];
   // echte Alternativen: je Art der beste Weg (andere Überschuss-Stufen derselben Art sind nur Optionen)
   const seen = new Set([top.family]);
   const alts: StrategyResult[] = [];
-  for (const r of ranked) if (alts.length < 3 && !seen.has(r.family)) { seen.add(r.family); alts.push(r); }
-  const more = ranked.filter(r => !alts.includes(r));
+  for (const r of ranked) if (alts.length < 2 && !seen.has(r.family)) { seen.add(r.family); alts.push(r); }
+  // die 2 besten Alternativen: notfalls mit Varianten derselben Art auffüllen
+  for (const r of ranked) if (alts.length < 2 && !alts.includes(r)) alts.push(r);
   const runningPlan = !!full.activePhase?.planRole && !full.phaseDue;
   const g = client.goal ? normalizeGoal(client.goal, client.goal.startWeightKg ?? full.cur.weightKg) : undefined;
   const opt = (s: StrategyResult, i: number) => (
@@ -256,13 +260,7 @@ function PlanChooser({ plan, client, full, cfg }: { plan: GoalPlan; client: Clie
           <div className="space-y-2">{alts.map(opt)}</div>
         </>
       )}
-      {more.length > 0 && (
-        <>
-          <Button small variant="ghost" className="mt-3" onClick={() => setAll(!all)}>{all ? 'Weitere Optionen ausblenden' : `Weitere Optionen (${more.length}, z. B. andere Überschuss-Stufen)`}</Button>
-          {all && <div className="mt-2 space-y-2">{more.map((s, i) => opt(s, i + alts.length))}</div>}
-        </>
-      )}
-      <p className="mt-3 text-xs text-slate-500">Gerankt nach Tempo, Muskeln und Fett (mit deinen Wünschen). Ein Weg startet mit seiner ersten Phase; die weiteren Phasen schlägt die App vor, wenn sie fällig sind.</p>
+      <p className="mt-3 text-xs text-slate-500">Gerankt nach Tempo, dann Ziel, dann Muskeln und Fett. Ein Weg startet mit seiner ersten Phase; die weiteren Phasen schlägt die App vor, wenn sie fällig sind.</p>
     </Card>
   );
 }
@@ -292,6 +290,12 @@ export default function GoalTab(props: TabProps) {
       {editing && <Card info="Was der Klient erreichen will und bis wann. Daraus plant die App den Weg: welche Phasen in welcher Reihenfolge und in welchem Tempo." title="Ziel festlegen">{editor}</Card>}
       <PhaseDueBanner client={client} full={full} cfg={cfg} />
       <Warnings items={plan.warnings.map(text => ({ level: 'warnung' as const, text }))} />
+      {plan.reality && (
+        <Card title="🧭 Realitäts-Check" info="Ist das Ziel in der Zeit nicht machbar oder dauert es lange, steht hier, was realistisch ist, plus ein Vorschlag, wie du es dem Kunden sagst. Nur für dich.">
+          <p className="text-sm text-slate-700">{plan.reality.text}</p>
+          <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-sm italic text-slate-600">So kannst du es sagen: {plan.reality.talk}</p>
+        </Card>
+      )}
       <PlanChooser plan={plan} client={client} full={full} cfg={cfg} />
       <StartPlanCard {...props} />
 
@@ -306,8 +310,16 @@ export default function GoalTab(props: TabProps) {
         <p className="mt-2 text-xs text-slate-500">Hintergrundfarbe = Phase. Modellrechnung, keine Garantie: die echten Werte kommen über die Check-ins.</p>
       </Card>
 
+      {(plan.outlook || client.goal?.nextNote) && (
+        <Card title="🔭 Ausblick: nächste Etappe" info="Was nach diesem Ziel kommt. Nur für dich, z. B. fürs Verlängerungsgespräch; nicht im Plan des Kunden.">
+          {plan.outlook && <p className="text-sm text-slate-700">{plan.outlook}</p>}
+          {client.goal?.nextNote && <p className={cx('text-sm text-slate-700', plan.outlook && 'mt-2')}>Kunde sagt dazu: „{client.goal.nextNote}“</p>}
+          {!plan.outlook && plan.horizon === false && <p className="mt-2 text-xs text-slate-500">Ist das Ziel erreicht, meldet die App „Ziel erreicht“. Dann einfach das nächste Ziel festlegen.</p>}
+        </Card>
+      )}
       <div className="[&>*]:min-w-0">
-        <Card info="Die Begründung der App für Reihenfolge und Tempo der Phasen, mit Kennzeichnung, was aus Studien und was aus der Praxis kommt." title="Warum dieser Weg">
+        <Card info="Erst der Entscheidungsweg (welche Regel gegriffen hat), dann die Begründung von Reihenfolge und Tempo. Nur für dich." title="Warum dieser Plan?">
+          <ol className="mb-4 list-decimal space-y-1 rounded-xl bg-slate-50 py-3 pr-3 pl-8 text-sm text-slate-700">{plan.decision.map((d, i) => <li key={i}>{d}</li>)}</ol>
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">{plan.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
           {plan.alternatives.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-500">{plan.alternatives.map((a, i) => <li key={i}>{a}</li>)}</ul>}
         </Card>
